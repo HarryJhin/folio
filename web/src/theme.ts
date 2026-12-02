@@ -32,7 +32,7 @@ function writeTheme(theme: ThemeMode) {
 }
 
 export function restoreTheme() {
-  // A public site's theme arrives in the HTML shell (server/pageMeta.ts), so the first paint does not flash the other scheme.
+  // A public site's pinned theme arrives in the HTML shell (server/pageMeta.ts pinShellTheme), which already carries it on <html>.
   const site = document.querySelector<HTMLMetaElement>(`meta[name="${SITE_THEME_META_NAME}"]`)?.content;
   if (site === 'light' || site === 'dark') pinned = site;
   try {

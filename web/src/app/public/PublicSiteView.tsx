@@ -25,9 +25,9 @@ export interface PublicSiteViewProps {
 }
 
 /**
- * The public site's shell, laid out like the app's: a left column (the space name, "Space home" - or "Graph"
- * when the space opens on its graph - the page tree, and a footer pinned to its bottom with "Sign in" and
- * "Powered by Folio") and a main column
+ * The public site's shell, laid out like the app's: a left column (the logo and space name, "Space home" - or
+ * "Graph" when the space opens on its graph - the page tree, and a footer pinned to its bottom with "Sign in" and
+ * "Powered by Folio"; left out with the phone menu button when site.json sets `sidebar` to false) and a main column
  * whose header carries the breadcrumbs, search, "Ask AI" and download, over the page. Rendered OUTSIDE
  * <AuthProvider> (see App.tsx), so nothing in it may touch a session: it reads the anonymous
  * /api/public/** routes only and builds every link with publicSite.ts. On a phone the left column
@@ -78,9 +78,8 @@ export function PublicSiteView({ site, pageId }: PublicSiteViewProps) {
     };
   }, [page, spaceName]);
 
-  // site.json's theme, before paint and over the visitor's own choice; the choice comes back when the site unmounts.
+  // site.json's theme over the visitor's own choice (null: the choice, also when the shell had pinned one); it comes back when the site unmounts.
   useLayoutEffect(() => {
-    if (!site.theme) return;
     pinSiteTheme(site.theme);
     return () => pinSiteTheme(null);
   }, [site.theme]);
@@ -143,9 +142,9 @@ export function PublicSiteView({ site, pageId }: PublicSiteViewProps) {
 
   return (
     <div className="folio-site flex h-full min-h-0 bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
-      {site.sidebar && menuOpen && <div className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={() => setMenuOpen(false)} aria-hidden="true" />}
+      {site.sidebar !== false && menuOpen && <div className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={() => setMenuOpen(false)} aria-hidden="true" />}
 
-      {site.sidebar && (
+      {site.sidebar !== false && (
         <aside
           aria-label={siteName}
           data-folio-site-part="sidebar"
@@ -230,7 +229,7 @@ export function PublicSiteView({ site, pageId }: PublicSiteViewProps) {
           data-folio-site-part="header"
           className="flex h-14 shrink-0 items-center gap-2 border-b border-neutral-200 bg-white px-3 dark:border-neutral-800 dark:bg-neutral-950"
         >
-          {site.sidebar && (
+          {site.sidebar !== false && (
             <button
               type="button"
               aria-label={t('publicSite.openMenu')}

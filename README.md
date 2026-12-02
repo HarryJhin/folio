@@ -871,7 +871,7 @@ and a primary address are in the publishing dialog.
   pictures, forms (view only) and PDF and Office files, with breadcrumbs and a
   layout for phones. The site opens on the home page, or on the graph when
   `.folio/site.json` sets `"landing": "graph"`. `"sidebar": false` leaves out
-  the left column (the tree, "Sign in" and "Powered by Folio"), and `"theme":
+  the left column (the logo, the tree, "Sign in" and "Powered by Folio"), and `"theme":
   "light"` or `"dark"` shows the site in that scheme whatever the visitor's
   system prefers.
 - **Downloads** as Markdown, PDF or DOCX, switched on per space.

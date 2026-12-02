@@ -250,6 +250,7 @@ describe('PublicSiteView', () => {
     expect(screen.queryByRole('button', { name: 'Open the page menu' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Sign in' })).toBeNull();
     expect(within(header()).getByRole('link', { name: 'Docs' }).getAttribute('href')).toBe('/public/docs');
+    expect(within(header()).getByRole('button', { name: 'Search this site' })).toBeTruthy();
   });
 
   it("pins site.json's theme on <html> while the site is on screen", async () => {

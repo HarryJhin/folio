@@ -138,7 +138,7 @@ export interface PublicSiteMeta {
   hostMode: boolean;
   /** 14.10.2026: the page's own SEO head; without it the space name is the title (as before). */
   seo?: PublicPageSeo;
-  /** `theme` in .folio/site.json: sent as `<meta name="folio-site-theme">` so the first paint already uses it (theme.ts restoreTheme). */
+  /** `theme` in .folio/site.json: written into the shell (`<html data-theme>`, theme-color, `<meta name="folio-site-theme">`) so the first paint already uses it. */
   theme?: 'light' | 'dark';
 }
 
@@ -167,6 +167,18 @@ function applySeoExtras(html: string, seo: PublicPageSeo): string {
   if (seo.llmsUrl) out = insertBeforeHeadClose(out, `<link rel="alternate" type="text/plain" href="${escapeHtmlAttr(seo.llmsUrl)}" title="llms.txt" />`);
   if (seo.noindex) out = insertBeforeHeadClose(out, '<meta name="robots" content="noindex" />');
   return out;
+}
+
+/**
+ * A site's pinned scheme, in the shell itself: `<html data-theme>` and the dark theme-color, which theme.ts writeTheme
+ * would set, so the first paint already has it (the CSS reads the attribute before any script runs), plus the
+ * `folio-site-theme` meta from which restoreTheme pins it for the app.
+ */
+function pinShellTheme(html: string, theme: 'light' | 'dark'): string {
+  const pinned = html
+    .replace(/<html(?=[\s>])/, `<html data-theme="${theme}"`)
+    .replace(/(<meta\b[^>]*\bid="dark-theme-color"[^>]*\bmedia=")[^"]*"/, `$1${theme === 'dark' ? 'all' : 'not all'}"`);
+  return insertBeforeHeadClose(pinned, `<meta name="folio-site-theme" content="${theme}" />`);
 }
 
 function insertBeforeHeadClose(html: string, tag: string): string {
@@ -217,8 +229,8 @@ export function renderIndexHtml(html: string, requestOrigin: string, pathname: s
     const meta: PageMeta = { ...base, title: site.name, description: `${site.name} \u2014 published with Folio` };
     rendered = applyPageMeta(html, meta, requestUrl);
   }
-  // site.json is schema-checked on read; the sink checks and escapes again so the shell never depends on that.
-  if (site.theme === 'light' || site.theme === 'dark') rendered = insertBeforeHeadClose(rendered, `<meta name="folio-site-theme" content="${escapeHtmlAttr(site.theme)}" />`);
+  // site.json is schema-checked on read; the sink checks again so the shell never depends on that.
+  if (site.theme === 'light' || site.theme === 'dark') rendered = pinShellTheme(rendered, site.theme);
   if (!site.hostMode) return rendered;
   return insertBeforeHeadClose(rendered, `<meta name="folio-public-site" content="${escapeHtmlAttr(site.slug)}" />`);
 }

@@ -484,7 +484,8 @@ export interface PublicPagePayload {
 // file, a mismatch is 409. Legacy `<slug>.folio` `export` section and
 // `<slug>.export.css` are still read and are migrated into `.folio/` on the first
 // save of the PDF tab (one commit). The "Powered by Folio" footer of public sites
-// is NOT configurable (owner's decision).
+// is NOT configurable (owner's decision); it goes with the left column when
+// site.json sets `sidebar` to false.
 // Security: site.css is sanitized (no @import, no comments, url() only data:image/*
 // or an assets/ name rewritten to the site-assets route, size cap), served with
 // text/css + nosniff + ETag only while the space is public; no JavaScript, no
@@ -516,7 +517,7 @@ export const siteSettingsSchema = z
     llms: z.boolean().optional(),
     /** What the site root opens: 'graph' = the graph of the public pages; 'home' (the default) = the home page, or the tree when there is none. */
     landing: z.enum(['graph', 'home']).optional(),
-    /** `false` leaves out the left column (the page tree, the home or graph row, "Sign in" and "Powered by Folio") and the phone menu button. Shown when not set. */
+    /** `false` leaves out the left column (the logo, the page tree, the home or graph row, "Sign in" and "Powered by Folio") and the phone menu button. Shown when not set. */
     sidebar: z.boolean().optional(),
     /** Shows the site light or dark whatever the visitor chose or the system prefers; the visitor's setting when not set. */
     theme: z.enum(['light', 'dark']).optional(),

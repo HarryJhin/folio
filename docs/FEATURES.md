@@ -706,11 +706,11 @@ it exactly as they read a space with `instance` visibility.
   address. Without it the root opens the home page, as before. The key is
   edited in the file; a save from Site & PDF settings keeps it.
 - **Layout and scheme.** `"sidebar": false` in `.folio/site.json` leaves out
-  the left column - the page tree, the home or graph row, "Sign in" and
-  "Powered by Folio" - and the phone menu button; the header keeps the site
+  the left column - the logo, the page tree, the home or graph row, "Sign in"
+  and "Powered by Folio" - and the phone menu button; the header keeps the site
   name, the breadcrumbs and search. `"theme": "light"` or `"dark"` shows the
   site in that scheme whatever the visitor's system or own choice says: the
-  server puts it in the HTML shell, so the first paint already uses it.
+  server writes it on the shell's `<html>`, so the first paint already uses it.
 - **Downloads** (opt-in per space): a page as Markdown, PDF or DOCX. PDF and
   DOCX are rate limited per address (`PUBLIC_EXPORT_PER_MINUTE`, default 6); a
   visitor's search query is cut at 200 characters.
