@@ -76,7 +76,7 @@ export function PublicGraph({ site }: { site: PublicSiteInfo }) {
         </div>
         {data?.truncated && (
           <div role="status" className="pointer-events-auto rounded-lg border border-amber-300 bg-amber-50/95 px-2.5 py-1.5 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/90 dark:text-amber-200">
-            {t('graph.truncated', { shown: data.limit, total: data.totalPages })}
+            {t('publicSite.graphTruncated', { shown: data.limit, total: data.totalPages })}
           </div>
         )}
         {isLoading && <div className="pointer-events-auto text-xs text-neutral-400">{t('ui.loading')}</div>}
@@ -85,7 +85,7 @@ export function PublicGraph({ site }: { site: PublicSiteInfo }) {
             {t('graph.error')}
           </div>
         )}
-        {data && view.nodes.length === 0 && <div className="pointer-events-auto text-xs text-neutral-500">{t('graph.empty')}</div>}
+        {data && view.nodes.length === 0 && <div className="pointer-events-auto text-xs text-neutral-500">{t('publicSite.empty')}</div>}
       </div>
 
       <div className="pointer-events-auto absolute right-3 top-3 flex gap-1">

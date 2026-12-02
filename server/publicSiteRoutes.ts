@@ -32,9 +32,9 @@ import { recordAudit } from './audit.js';
 import * as session from './auth/session.js';
 import { assertNoDemoPublicHostnames, isDemoMode } from './demo.js';
 import { buildEmbed, parseEmbedDepth } from './embed.js';
-import * as graph from './graph.js';
 import { forbidden, notFound } from './errors.js';
 import { registerPublicSiteExportRoutes } from './export/routes.js';
+import * as graph from './graph.js';
 import { getPageLinks } from './indexV2/read.js';
 import { buildPageDoc } from './pageDoc.js';
 import {
@@ -140,11 +140,14 @@ export function registerPublicSiteRoutes(app: FastifyInstance): void {
   });
 
   // The space's link graph as the anonymous reader sees it: the public page set only (accessSql.ts, viewer kind 'public'),
-  // so a restricted page is never a node and a link to it is not drawn. Same options as GET /api/spaces/:space/graph.
+  // so a restricted page is never a node and a link to it is not drawn. Pages and tree edges only: no tag, file or
+  // unresolved nodes, whatever the query says - a ghost node for a link target would tell "no such page" apart from
+  // "a page you may not read", which the public /links route deliberately reports alike (indexV2/read.ts).
   app.get('/api/public/spaces/:slug/graph', async (request): Promise<GraphResponse> => {
     const site = await requirePublicSpace(request);
     const q = request.query as Record<string, unknown>;
-    return graph.getSpaceGraph(site.slug, { kind: 'public', space: site.slug }, graph.parseGraphOptions(q), graph.clampGraphLimit(q?.limit));
+    const options = { ...graph.parseGraphOptions(q), tags: false, files: false, unresolved: false };
+    return graph.getSpaceGraph(site.slug, { kind: 'public', space: site.slug }, options, graph.clampGraphLimit(q?.limit));
   });
 
   // .../pages/:id/export.(md|pdf|docx) - opt-in per space, throttled per IP.

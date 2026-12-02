@@ -869,8 +869,8 @@ and a primary address are in the publishing dialog.
 - **What visitors get.** The page tree, search inside the space, the graph of
   the public pages, documents, data tables (live, read-only), whiteboards as
   pictures, forms (view only) and PDF and Office files, with breadcrumbs and a
-  layout for phones. The site opens on the graph or on the home page, following
-  the space's first view setting.
+  layout for phones. The site opens on the home page, or on the graph when
+  `.folio/site.json` sets `"landing": "graph"`.
 - **Downloads** as Markdown, PDF or DOCX, switched on per space.
 - **Ask Folio AI**, switched on per space: visitors ask questions and the
   assistant answers in Ask mode only, from the public pages of that one space,

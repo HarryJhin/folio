@@ -2061,6 +2061,7 @@
     "pageNotFound": "This page moved or was removed — it isn't at this address any more. Use the search above or the page tree to find it.",
     "backHome": "Back to the home page",
     "empty": "This site has no pages yet.",
+    "graphTruncated": "Showing the {{shown}} most recently changed pages of {{total}}.",
     "openMenu": "Open the page menu",
     "closeMenu": "Close the menu",
     "breadcrumbs": "Breadcrumbs",

@@ -32,7 +32,7 @@ import {
   canonicalSiteBase,
   findPublicMovedPage,
   getPublicSpace,
-  publicHomePageId,
+  publicRootPageId,
   publicReadablePageIds,
   resolvePublicSiteByHost,
   type PublicSpace,
@@ -75,7 +75,7 @@ async function siteContext(record: PublicSpace, originFallback: string): Promise
   const site = await readSiteSettings(record.slug).catch(() => ({}) as SiteSettings);
   if (!llmsEnabled(record, site)) return null;
   const base = canonicalSiteBase(record, originFallback);
-  const [homePageId, readable] = await Promise.all([publicHomePageId(record.slug), publicReadablePageIds(record.slug)]);
+  const [homePageId, readable] = await Promise.all([publicRootPageId(record.slug), publicReadablePageIds(record.slug)]);
   return { record, site, base, origin: new URL(base).origin, homePageId, readable };
 }
 

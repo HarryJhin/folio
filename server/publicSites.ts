@@ -20,7 +20,7 @@ import {
   PUBLIC_SITE_PATH_PREFIX,
   type PublicPrimaryHost,
   type PublicSiteInfo,
-  type SpaceFirstView,
+  type SiteSettings,
   type SpacePublicSettings,
   type SpaceVisibility,
 } from '../shared/contracts.js';
@@ -46,8 +46,6 @@ export interface PublicSpace {
   indexing: boolean;
   /** Migration 040: which address is canonical. */
   primaryHost: PublicPrimaryHost;
-  /** Migration 065 (space first view): what the site root opens. */
-  firstView: SpaceFirstView;
 }
 
 interface PublicSpaceRow {
@@ -59,11 +57,10 @@ interface PublicSpaceRow {
   public_allow_assistant: boolean;
   public_indexing: boolean;
   public_primary_host: string;
-  first_view: string;
 }
 
 const PUBLIC_SPACE_COLUMNS =
-  'slug, name, public_subdomain, public_domain, public_allow_download, public_allow_assistant, public_indexing, public_primary_host, first_view';
+  'slug, name, public_subdomain, public_domain, public_allow_download, public_allow_assistant, public_indexing, public_primary_host';
 
 function validPrimaryHost(v: unknown): PublicPrimaryHost {
   return v === 'path' || v === 'subdomain' || v === 'domain' ? v : 'auto';
@@ -79,7 +76,6 @@ function toPublicSpace(row: PublicSpaceRow): PublicSpace {
     domain: row.public_domain,
     indexing: row.public_indexing !== false,
     primaryHost: validPrimaryHost(row.public_primary_host),
-    firstView: row.first_view === 'home' ? 'home' : 'graph',
   };
 }
 
@@ -313,6 +309,12 @@ export async function publicSiteForShell(hostname: string | undefined, pathname:
 }
 
 /** The space's root page (index.md, then README.md) when it is public; null otherwise. */
+/** The page the site root shows: the home page, unless the site opens on the graph (`landing` in .folio/site.json) - then none, and the home page is an ordinary page at `/p/<id>`. */
+export async function publicRootPageId(slug: string): Promise<string | null> {
+  const site = await readSiteSettings(slug).catch(() => ({}) as SiteSettings);
+  return site.landing === 'graph' ? null : publicHomePageId(slug);
+}
+
 export async function publicHomePageId(slug: string): Promise<string | null> {
   try {
     // '' = the space root: index.md, then README.md.
@@ -351,7 +353,7 @@ export async function buildPublicSiteInfo(record: PublicSpace, mode: PublicSiteI
     cssUrl: css && css.css.trim() ? `/api/public/spaces/${encodeURIComponent(record.slug)}/site.css?v=${css.etag.slice(0, 12)}` : null,
     canonicalBase: canonicalSiteBase(record, originFallback),
     indexing: siteIndexable(record),
-    firstView: record.firstView,
+    landing: site.landing === 'graph' ? 'graph' : 'home',
   };
 }
 

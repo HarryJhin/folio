@@ -424,7 +424,7 @@ export interface PublicSiteInfo {
   allowAssistant: boolean;
   /** How the site is being reached: 'path' = main host under /public/<slug>; 'host' = subdomain or custom domain, routes at '/'. */
   mode: 'path' | 'host';
-  /** The space's root page (index) to open at the site root; null when the space has none (the SPA then shows the tree). */
+  /** The space's root page (index): the site root opens it unless the site opens on the graph (`landing`); null when the space has none (the SPA then shows the tree, or the graph). */
   homePageId: string | null;
   /** Absolute PUBLIC_URL of the instance — the "Sign in" link. */
   instanceUrl: string;
@@ -440,8 +440,8 @@ export interface PublicSiteInfo {
   /** The canonical absolute URL of the site root (according to primaryHost). */
   canonicalBase: string;
   indexing: boolean;
-  /** What the site root opens: the space's First view setting. 'graph' = the link graph of the public pages; 'home' = the home page, or the tree when there is none. */
-  firstView: SpaceFirstView;
+  /** What the site root opens (`landing` in .folio/site.json): 'graph' = the link graph of the public pages; 'home' (when not set) = the home page, or the tree when there is none. */
+  landing: 'graph' | 'home';
 }
 
 /**
@@ -510,6 +510,8 @@ export const siteSettingsSchema = z
     logo: z.string().regex(SITE_ASSET_NAME_RE).optional(),
     /** Agent-readable files of the site (llms.txt, llms-full.txt, `<page>.md`, the <link rel="alternate"> in the head). On unless this is `false`. */
     llms: z.boolean().optional(),
+    /** What the site root opens: 'graph' = the graph of the public pages; 'home' (the default) = the home page, or the tree when there is none. */
+    landing: z.enum(['graph', 'home']).optional(),
   })
   .passthrough();
 export type SiteSettings = z.infer<typeof siteSettingsSchema>;

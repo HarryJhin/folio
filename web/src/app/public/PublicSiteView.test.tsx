@@ -58,7 +58,7 @@ const SITE: PublicSiteInfo = {
   cssUrl: null,
   canonicalBase: 'https://folio.example.com/public/docs',
   indexing: true,
-  firstView: 'home',
+  landing: 'home',
 };
 
 function node(id: string, title: string, children: TreeNode[] = [], path = `${id}.md`): TreeNode {
@@ -209,9 +209,9 @@ describe('PublicSiteView', () => {
     expect(within(sidebar()).getByRole('link', { name: 'Space home' }).getAttribute('aria-current')).toBe('page');
   });
 
-  it('opens the graph at the site root when the space\'s first view is the graph, with "Graph" in place of "Space home"', async () => {
+  it('opens the graph at the site root when the site\'s landing is the graph, with "Graph" in place of "Space home"', async () => {
     const fetchMock = stubFetch();
-    renderSite({ ...SITE, firstView: 'graph' }, '/public/docs');
+    renderSite({ ...SITE, landing: 'graph' }, '/public/docs');
 
     expect((await screen.findByTestId('public-graph')).textContent).toBe('docs');
     const graphRow = within(sidebar()).getByRole('link', { name: 'Graph' });
@@ -219,6 +219,16 @@ describe('PublicSiteView', () => {
     expect(graphRow.getAttribute('aria-current')).toBe('page');
     expect(within(sidebar()).queryByRole('link', { name: 'Space home' })).toBeNull();
     expect(fetchMock).not.toHaveBeenCalledWith('/api/public/spaces/docs/pages/p1', expect.anything());
+  });
+
+  it('on a site that opens on the graph, the home page at /p/<id> is an ordinary page with its breadcrumbs', async () => {
+    stubFetch();
+    renderSite({ ...SITE, landing: 'graph' }, '/public/docs/p/p1');
+
+    await waitFor(() => expect(screen.getByTestId('markdown-body').textContent).toContain('Welcome to the guide.'));
+    const trail = within(header()).getByRole('navigation', { name: 'Breadcrumbs' });
+    expect(within(trail).getByText('Guide').getAttribute('aria-current')).toBe('page');
+    expect(within(sidebar()).getByRole('link', { name: 'Graph' }).getAttribute('aria-current')).toBeNull();
   });
 
   it('in host mode "Space home" and the tree are rooted at "/"', async () => {

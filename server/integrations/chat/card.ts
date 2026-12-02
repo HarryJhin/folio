@@ -39,7 +39,7 @@ import {
   getPublicSpace,
   isPublicPage,
   mainHost,
-  publicHomePageId,
+  publicRootPageId,
   resolvePublicSiteByHost,
   type PublicSpace,
 } from '../../publicSites.js';
@@ -411,7 +411,7 @@ async function shareCard(url: string, token: string, pageId: string | undefined)
 /** A published space: the public page set (publicSites.ts), the site's name, no committer names. */
 async function publicCard(url: string, target: Extract<FolioTarget, { type: 'public' }>): Promise<ChatCardResult> {
   const { site } = target;
-  const pageId = target.pageId ?? (await publicHomePageId(site.slug));
+  const pageId = target.pageId ?? (await publicRootPageId(site.slug));
   if (!pageId) {
     return { status: 'ok', url, title: site.name, icon: KIND_ICON.space, kind: 'space', breadcrumb: [], access: 'public' };
   }

@@ -24,8 +24,9 @@ export interface PublicSiteViewProps {
 }
 
 /**
- * The public site's shell, laid out like the app's: a left column (the space name, "Space home", the
- * page tree, and a footer pinned to its bottom with "Sign in" and "Powered by Folio") and a main column
+ * The public site's shell, laid out like the app's: a left column (the space name, "Space home" - or "Graph"
+ * when the space opens on its graph - the page tree, and a footer pinned to its bottom with "Sign in" and
+ * "Powered by Folio") and a main column
  * whose header carries the breadcrumbs, search, "Ask AI" and download, over the page. Rendered OUTSIDE
  * <AuthProvider> (see App.tsx), so nothing in it may touch a session: it reads the anonymous
  * /api/public/** routes only and builds every link with publicSite.ts. On a phone the left column
@@ -35,7 +36,7 @@ export function PublicSiteView({ site, pageId }: PublicSiteViewProps) {
   const { t } = useTranslation('app');
   const [menuOpen, setMenuOpen] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
-  const graphFirst = site.firstView === 'graph';
+  const graphFirst = site.landing === 'graph';
   const effectiveId = pageId ?? (graphFirst ? undefined : (site.homePageId ?? undefined));
   // The home is open at its own URL, and on the home page's `/p/<id>` URL too (the breadcrumbs treat it as the root as well).
   // A site that opens on the graph has the graph as its home instead.
@@ -116,9 +117,10 @@ export function PublicSiteView({ site, pageId }: PublicSiteViewProps) {
     return () => document.removeEventListener('keydown', onKey);
   }, [menuOpen]);
 
-  // Ancestors of the page on screen, for the breadcrumbs. The home page is the site's root: no trail below the space name.
+  // Ancestors of the page on screen, for the breadcrumbs. The home page is the site's root (no trail below the space name),
+  // except on a site that opens on the graph, where it is an ordinary page.
   const crumbs = useMemo(() => {
-    if (!page || page.id === site.homePageId) return [];
+    if (!page || (!graphFirst && page.id === site.homePageId)) return [];
     const chain = pathToNode(nodes, page.id);
     if (!chain) return [{ key: page.id, title: page.title, to: undefined as string | undefined, current: true }];
     return chain.map((node, index) => ({
@@ -127,7 +129,7 @@ export function PublicSiteView({ site, pageId }: PublicSiteViewProps) {
       to: node.kind === 'folder' || node.id === page.id ? undefined : publicPageUrl(site, node.id),
       current: node.id === page.id,
     }));
-  }, [page, nodes, site]);
+  }, [page, nodes, site, graphFirst]);
 
   const pageNotFound = pageQuery.isError && pageQuery.error instanceof ApiError && pageQuery.error.status === 404;
 
