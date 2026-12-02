@@ -711,6 +711,15 @@ it exactly as they read a space with `instance` visibility.
   name, the breadcrumbs and search. `"theme": "light"` or `"dark"` shows the
   site in that scheme whatever the visitor's system or own choice says: the
   server writes it on the shell's `<html>`, so the first paint already uses it.
+- **Header links.** `"nav": [{"label": "Guides", "page": "guides/index.md"}]`
+  in `.folio/site.json` puts the site's own links in the header, in order,
+  in place of the breadcrumbs: the header then shows the site name and the
+  links next to its buttons (search, and the menu, Ask AI and downloads where
+  the site has them). A link to a page a visitor may not read, to a path that
+  is not a page, or a second link to the same page is left out. At most 12
+  links with labels of up to 40 characters; a `nav` beyond that is ignored
+  whole, like any invalid key of the file. Only the link of the page on
+  screen is marked; on a phone the links scroll sideways.
 - **Downloads** (opt-in per space): a page as Markdown, PDF or DOCX. PDF and
   DOCX are rate limited per address (`PUBLIC_EXPORT_PER_MINUTE`, default 6); a
   visitor's search query is cut at 200 characters.

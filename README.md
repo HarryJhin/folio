@@ -873,7 +873,8 @@ and a primary address are in the publishing dialog.
   `.folio/site.json` sets `"landing": "graph"`. `"sidebar": false` leaves out
   the left column (the logo, the tree, "Sign in" and "Powered by Folio"), and `"theme":
   "light"` or `"dark"` shows the site in that scheme whatever the visitor's
-  system prefers.
+  system prefers. `"nav"` puts links to chosen pages in the header in place of
+  the breadcrumbs.
 - **Downloads** as Markdown, PDF or DOCX, switched on per space.
 - **Ask Folio AI**, switched on per space: visitors ask questions and the
   assistant answers in Ask mode only, from the public pages of that one space,
