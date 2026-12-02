@@ -2,6 +2,10 @@
 
 Changes integrated into the `custom` branch, dated by source commit. Since 2026-11-28 the branch builds on upstream `main` at `726bf53`, six commits after Folio 0.4.6. The first entries cover the fork from `726bf53` through `8b196e0`. [Compare the two revisions](https://github.com/HarryJhin/folio/compare/726bf539b7ef592ec84947916f09a278261df482...8b196e0da096b1fa2e5fa962465e839464ca4319).
 
+## 2026-12-02
+
+- A public site opens on the graph of its public pages when the space's first view is the graph, the default. The left column's first row reads "Graph" instead of "Space home", and a node opens its page on the site. With Space home selected, the root opens the home page as before. `GET /api/public/spaces/:slug/graph` serves the graph through the public viewer, so restricted pages, `.agent/**` and `_templates/` stay out. [PR #12](https://github.com/HarryJhin/folio/pull/12)
+
 ## 2026-11-28
 
 - MCP page results match their output schemas. `read_page` declares `lightFootprint`, page metadata declares `verification`, and the template tools declare `url`. Clients that validate structured content, such as Claude Code, had rejected `read_page` for every document of a light-footprint space, `update_page` and `resolve_folio_url` for pages with owner, verified or review_by, and the results of `create_template`, `save_page_as_template` and `create_page_from_template`. [ec6edee](https://github.com/HarryJhin/folio/commit/ec6edeef5892d61756dc966b203ee33661ce0a1d)
