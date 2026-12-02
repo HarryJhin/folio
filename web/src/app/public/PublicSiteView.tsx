@@ -242,17 +242,17 @@ export function PublicSiteView({ site, pageId }: PublicSiteViewProps) {
           )}
           {site.nav?.length ? (
             <>
-              <Link to={publicHomeUrl(site)} className="shrink-0 text-sm font-semibold tracking-tight text-neutral-900 dark:text-neutral-100">
+              <Link to={publicHomeUrl(site)} className="min-w-0 max-w-[45%] truncate text-sm font-semibold tracking-tight text-neutral-900 dark:text-neutral-100">
                 {siteName}
               </Link>
               {/* The site's own header links (site.json `nav`) take the breadcrumbs' place; on a phone they scroll sideways. */}
-              <nav aria-label={t('publicSite.menu')} data-folio-site-part="nav" className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto md:gap-1">
+              <nav aria-label={t('publicSite.menu')} data-folio-site-part="nav" className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto py-1 md:gap-1">
                 {site.nav.map((item) => (
                   <Link
                     key={item.pageId}
                     to={publicPageUrl(site, item.pageId)}
                     aria-current={effectiveId === item.pageId ? 'page' : undefined}
-                    className="shrink-0 rounded-md px-1.5 py-1 text-sm whitespace-nowrap md:px-2 text-neutral-600 hover:text-neutral-900 aria-[current=page]:font-medium aria-[current=page]:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100 dark:aria-[current=page]:text-neutral-100"
+                    className="shrink-0 rounded-md px-1.5 py-2 text-sm whitespace-nowrap md:px-2 md:py-1 text-neutral-600 hover:text-neutral-900 aria-[current=page]:font-medium aria-[current=page]:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100 dark:aria-[current=page]:text-neutral-100"
                   >
                     {item.label}
                   </Link>

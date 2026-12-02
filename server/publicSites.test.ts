@@ -391,14 +391,19 @@ describe('public sites (real PG)', () => {
     }
   });
 
-  it('nav in site.json: public pages by path, in order; a restricted or missing page is left out', async () => {
+  it('nav in site.json: public pages by path, in order; restricted, agent, template, outside, missing and repeated pages are left out', async () => {
     const siteJson = path.join(pubDir, '.folio', 'site.json');
     await fs.mkdir(path.dirname(siteJson), { recursive: true });
     const nav = [
       { label: 'Guide', page: guide.relPath },
       { label: 'Secret', page: secret.relPath },
+      { label: 'Hidden', page: hidden.relPath },
+      { label: 'Rules', page: agentRules.relPath },
+      { label: 'Weekly', page: template.relPath },
+      { label: 'Outside', page: `../${priv}/${privPage.relPath}` },
       { label: 'Gone', page: 'nowhere.md' },
       { label: 'Part', page: part.relPath },
+      { label: 'Guide again', page: guide.relPath },
     ];
     await fs.writeFile(siteJson, JSON.stringify({ v: 1, nav }));
     try {

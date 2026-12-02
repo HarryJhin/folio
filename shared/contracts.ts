@@ -523,7 +523,7 @@ export const siteSettingsSchema = z
     sidebar: z.boolean().optional(),
     /** Shows the site light or dark whatever the visitor chose or the system prefers; the visitor's setting when not set. */
     theme: z.enum(['light', 'dark']).optional(),
-    /** Header links of the site, in order: a label and a page of the space by its path, e.g. "guides/start.md". A link to a page a visitor may not read is left out. With links, the header shows the site name, the links and search instead of the breadcrumbs. */
+    /** Header links of the site, in order: a label and a page of the space by its path, e.g. "guides/start.md". A link to a page a visitor may not read is left out. With links, the header shows the site name and the links instead of the breadcrumbs, next to its buttons. */
     nav: z
       .array(z.object({ label: z.string().trim().min(1).max(40), page: z.string().trim().min(1).max(500) }))
       .max(12)

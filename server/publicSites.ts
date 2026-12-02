@@ -331,17 +331,19 @@ export async function publicHomePageId(slug: string): Promise<string | null> {
   return null;
 }
 
-/** The payload of GET /api/public/site and GET /api/public/spaces/:slug. */
-/** site.json's header links whose pages a visitor may read, in order; a missing or closed page is left out. */
+/** site.json's header links whose pages a visitor may read, in order; a missing or closed page, or a second link to the same page, is left out. */
 async function publicNavLinks(slug: string, items: NonNullable<SiteSettings['nav']>): Promise<PublicSiteInfo['nav']> {
-  const links: PublicSiteInfo['nav'] = [];
-  for (const item of items) {
-    const entry = await storage.resolve(slug, item.page).catch(() => undefined);
-    if (entry && (await isPublicPage({ id: entry.id, space: slug, relPath: entry.path }))) links.push({ label: item.label, pageId: entry.id });
-  }
-  return links;
+  const resolved = await Promise.all(
+    items.map(async (item) => {
+      const entry = await storage.resolve(slug, item.page).catch(() => undefined);
+      return entry && (await isPublicPage({ id: entry.id, space: slug, relPath: entry.path })) ? { label: item.label, pageId: entry.id } : undefined;
+    }),
+  );
+  const seen = new Set<string>();
+  return resolved.filter((link): link is PublicSiteInfo['nav'][number] => !!link && !seen.has(link.pageId) && !!seen.add(link.pageId));
 }
 
+/** The payload of GET /api/public/site and GET /api/public/spaces/:slug. */
 export async function buildPublicSiteInfo(record: PublicSpace, mode: PublicSiteInfo['mode'], originFallback: string): Promise<PublicSiteInfo> {
   const homePageId = await publicHomePageId(record.slug);
   // Appearance lives in the repository (.folio/); a broken file never breaks the site.
