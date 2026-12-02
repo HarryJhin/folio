@@ -308,13 +308,18 @@ export async function publicSiteForShell(hostname: string | undefined, pathname:
   }
 }
 
-/** The space's root page (index.md, then README.md) when it is public; null otherwise. */
-/** The page the site root shows: the home page, unless the site opens on the graph (`landing` in .folio/site.json) - then none, and the home page is an ordinary page at `/p/<id>`. */
-export async function publicRootPageId(slug: string): Promise<string | null> {
+/** What the site root opens: `landing` in .folio/site.json, 'home' when it is not set or the file cannot be read. */
+export async function publicLanding(slug: string): Promise<'graph' | 'home'> {
   const site = await readSiteSettings(slug).catch(() => ({}) as SiteSettings);
-  return site.landing === 'graph' ? null : publicHomePageId(slug);
+  return site.landing === 'graph' ? 'graph' : 'home';
 }
 
+/** The page the site root shows: the home page, unless the site opens on the graph - then none, and the home page is an ordinary page at `/p/<id>`. */
+export async function publicRootPageId(slug: string): Promise<string | null> {
+  return (await publicLanding(slug)) === 'graph' ? null : publicHomePageId(slug);
+}
+
+/** The space's root page (index.md, then README.md) when it is public; null otherwise. */
 export async function publicHomePageId(slug: string): Promise<string | null> {
   try {
     // '' = the space root: index.md, then README.md.

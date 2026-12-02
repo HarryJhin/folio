@@ -41,7 +41,8 @@ import { __resetRateLimitsForTests } from './rateLimit.js';
 import { renderIndexHtml } from './pageMeta.js';
 import { getPublicSettings, registerPublicSiteRoutes, updatePublicSettings } from './publicSiteRoutes.js';
 import { resolvePublicSiteHead } from './publicSiteMeta.js';
-import { getSpacePublicSettings, invalidatePublicSiteCache, publicSiteUrls, publicSiteForShell, resolvePublicSiteByHost } from './publicSites.js';
+import { getPublicSpace, getSpacePublicSettings, invalidatePublicSiteCache, publicSiteUrls, publicSiteForShell, resolvePublicSiteByHost } from './publicSites.js';
+import { sitemapXml } from './publicSeo.js';
 import * as storage from './storage.js';
 import { restoreTrashItem } from './trash/service.js';
 
@@ -355,6 +356,10 @@ describe('public sites (real PG)', () => {
     try {
       expect((await get(`/api/public/spaces/${pub}`)).json<PublicSiteInfo>().landing).toBe('graph');
       expect(await canonical(`/public/${pub}/p/${home}`)).toBe(`https://folio.example.com/public/${pub}/p/${home}`);
+      const sitemap = await sitemapXml((await getPublicSpace(pub))!, 'https://folio.example.com');
+      const locs = [...(sitemap ?? '').matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+      expect(locs[0]).toBe(`https://folio.example.com/public/${pub}`);
+      expect(locs).toContain(`https://folio.example.com/public/${pub}/p/${home}`);
     } finally {
       await fs.rm(siteJson, { force: true });
     }

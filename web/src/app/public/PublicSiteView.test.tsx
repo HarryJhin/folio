@@ -221,6 +221,14 @@ describe('PublicSiteView', () => {
     expect(fetchMock).not.toHaveBeenCalledWith('/api/public/spaces/docs/pages/p1', expect.anything());
   });
 
+  it('in host mode a site that opens on the graph draws it at "/" and its "Graph" row links there', async () => {
+    stubFetch();
+    renderSite({ ...SITE, mode: 'host', landing: 'graph' }, '/');
+
+    expect(await screen.findByTestId('public-graph')).toBeTruthy();
+    expect(within(sidebar()).getByRole('link', { name: 'Graph' }).getAttribute('href')).toBe('/');
+  });
+
   it('on a site that opens on the graph, the home page at /p/<id> is an ordinary page with its breadcrumbs', async () => {
     stubFetch();
     renderSite({ ...SITE, landing: 'graph' }, '/public/docs/p/p1');
