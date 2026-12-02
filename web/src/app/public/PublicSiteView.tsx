@@ -1,8 +1,8 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { ChevronRight, House, LogIn, Menu as MenuIcon, X } from 'lucide-react';
+import { ChevronRight, House, LogIn, Menu as MenuIcon, Waypoints, X } from 'lucide-react';
 import type { PublicSiteInfo } from '@shared/contracts';
 import { api, ApiError } from '../api';
 import { getTopLevelNodes, treeNodeDisplayTitles } from '../sidebar/treeUtils';
@@ -15,15 +15,18 @@ import { pathToNode } from './treePaths';
 import { FOLIO_PRODUCT_URL, PUBLIC_SITE_QUERY_KEY, appPageUrl, publicHomeUrl, publicPageUrl } from './publicSite';
 import '../i18n/register';
 
+const PublicGraph = lazy(() => import('./PublicGraph').then((m) => ({ default: m.PublicGraph })));
+
 export interface PublicSiteViewProps {
   site: PublicSiteInfo;
-  /** The page in the URL; absent at the site's home, which opens `site.homePageId` (or lists the pages when the space has no home page). */
+  /** The page in the URL; absent at the site's home, which opens the graph when the space's first view is the graph, else `site.homePageId` (or lists the pages when the space has no home page). */
   pageId?: string;
 }
 
 /**
- * The public site's shell, laid out like the app's: a left column (the space name, "Space home", the
- * page tree, and a footer pinned to its bottom with "Sign in" and "Powered by Folio") and a main column
+ * The public site's shell, laid out like the app's: a left column (the space name, "Space home" - or "Graph"
+ * when the space opens on its graph - the page tree, and a footer pinned to its bottom with "Sign in" and
+ * "Powered by Folio") and a main column
  * whose header carries the breadcrumbs, search, "Ask AI" and download, over the page. Rendered OUTSIDE
  * <AuthProvider> (see App.tsx), so nothing in it may touch a session: it reads the anonymous
  * /api/public/** routes only and builds every link with publicSite.ts. On a phone the left column
@@ -33,9 +36,11 @@ export function PublicSiteView({ site, pageId }: PublicSiteViewProps) {
   const { t } = useTranslation('app');
   const [menuOpen, setMenuOpen] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
-  const effectiveId = pageId ?? site.homePageId ?? undefined;
+  const graphFirst = site.landing === 'graph';
+  const effectiveId = pageId ?? (graphFirst ? undefined : (site.homePageId ?? undefined));
   // The home is open at its own URL, and on the home page's `/p/<id>` URL too (the breadcrumbs treat it as the root as well).
-  const atHome = !effectiveId || effectiveId === site.homePageId;
+  // A site that opens on the graph has the graph as its home instead.
+  const atHome = graphFirst ? !pageId : !effectiveId || effectiveId === site.homePageId;
 
   const treeQuery = useQuery({
     queryKey: [PUBLIC_SITE_QUERY_KEY, site.space, 'tree'],
@@ -112,9 +117,10 @@ export function PublicSiteView({ site, pageId }: PublicSiteViewProps) {
     return () => document.removeEventListener('keydown', onKey);
   }, [menuOpen]);
 
-  // Ancestors of the page on screen, for the breadcrumbs. The home page is the site's root: no trail below the space name.
+  // Ancestors of the page on screen, for the breadcrumbs. The home page is the site's root (no trail below the space name),
+  // except on a site that opens on the graph, where it is an ordinary page.
   const crumbs = useMemo(() => {
-    if (!page || page.id === site.homePageId) return [];
+    if (!page || (!graphFirst && page.id === site.homePageId)) return [];
     const chain = pathToNode(nodes, page.id);
     if (!chain) return [{ key: page.id, title: page.title, to: undefined as string | undefined, current: true }];
     return chain.map((node, index) => ({
@@ -123,7 +129,7 @@ export function PublicSiteView({ site, pageId }: PublicSiteViewProps) {
       to: node.kind === 'folder' || node.id === page.id ? undefined : publicPageUrl(site, node.id),
       current: node.id === page.id,
     }));
-  }, [page, nodes, site]);
+  }, [page, nodes, site, graphFirst]);
 
   const pageNotFound = pageQuery.isError && pageQuery.error instanceof ApiError && pageQuery.error.status === 404;
 
@@ -158,7 +164,7 @@ export function PublicSiteView({ site, pageId }: PublicSiteViewProps) {
           </button>
         </div>
 
-        {/* The app sidebar's "Space home" row: highlighted while the home is open (the home page, or the page list of a space without one). */}
+        {/* The app sidebar's "Space home" row, or "Graph" on a site that opens on the graph: highlighted while the home is open. */}
         <Link
           to={publicHomeUrl(site)}
           onClick={() => setMenuOpen(false)}
@@ -169,8 +175,8 @@ export function PublicSiteView({ site, pageId }: PublicSiteViewProps) {
               : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800/70'
           }`}
         >
-          <House size={14} className="opacity-60" aria-hidden="true" />
-          {t('publicSite.nav.home')}
+          {graphFirst ? <Waypoints size={14} className="opacity-60" aria-hidden="true" /> : <House size={14} className="opacity-60" aria-hidden="true" />}
+          {graphFirst ? t('graph.title') : t('publicSite.nav.home')}
         </Link>
 
         <div className="mt-2 min-h-0 flex-1 overflow-y-auto px-2 pb-3">
@@ -277,7 +283,12 @@ export function PublicSiteView({ site, pageId }: PublicSiteViewProps) {
               <PublicPageBody site={site} page={page} />
             </div>
           )}
-          {!effectiveId && (
+          {graphFirst && !pageId && (
+            <Suspense fallback={<div className="p-8 text-sm text-neutral-400">{t('ui.loading')}</div>}>
+              <PublicGraph site={site} />
+            </Suspense>
+          )}
+          {!effectiveId && !graphFirst && (
             <div className="mx-auto max-w-2xl px-6 py-10">
               <h1 className="mb-4 text-2xl font-semibold tracking-tight">{siteName}</h1>
               {treeQuery.isLoading && <p className="text-sm text-neutral-400">{t('ui.loading')}</p>}

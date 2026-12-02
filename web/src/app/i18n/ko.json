@@ -2125,6 +2125,7 @@
     "pageNotFound": "페이지가 이동했거나 삭제되었습니다. 위의 검색창이나 페이지 트리에서 찾아보세요.",
     "backHome": "홈페이지로 돌아가기",
     "empty": "아직 페이지가 없습니다.",
+    "graphTruncated": "최근 변경된 페이지를 전체 {{total}}개 중 {{shown}}개 표시합니다.",
     "openMenu": "페이지 메뉴 열기",
     "closeMenu": "메뉴 닫기",
     "breadcrumbs": "현재 위치",

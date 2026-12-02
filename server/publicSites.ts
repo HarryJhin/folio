@@ -20,6 +20,7 @@ import {
   PUBLIC_SITE_PATH_PREFIX,
   type PublicPrimaryHost,
   type PublicSiteInfo,
+  type SiteSettings,
   type SpacePublicSettings,
   type SpaceVisibility,
 } from '../shared/contracts.js';
@@ -307,6 +308,17 @@ export async function publicSiteForShell(hostname: string | undefined, pathname:
   }
 }
 
+/** What the site root opens: `landing` in .folio/site.json, 'home' when it is not set or the file cannot be read. */
+export async function publicLanding(slug: string): Promise<'graph' | 'home'> {
+  const site = await readSiteSettings(slug).catch(() => ({}) as SiteSettings);
+  return site.landing === 'graph' ? 'graph' : 'home';
+}
+
+/** The page the site root shows: the home page, unless the site opens on the graph - then none, and the home page is an ordinary page at `/p/<id>`. */
+export async function publicRootPageId(slug: string): Promise<string | null> {
+  return (await publicLanding(slug)) === 'graph' ? null : publicHomePageId(slug);
+}
+
 /** The space's root page (index.md, then README.md) when it is public; null otherwise. */
 export async function publicHomePageId(slug: string): Promise<string | null> {
   try {
@@ -346,6 +358,7 @@ export async function buildPublicSiteInfo(record: PublicSpace, mode: PublicSiteI
     cssUrl: css && css.css.trim() ? `/api/public/spaces/${encodeURIComponent(record.slug)}/site.css?v=${css.etag.slice(0, 12)}` : null,
     canonicalBase: canonicalSiteBase(record, originFallback),
     indexing: siteIndexable(record),
+    landing: site.landing === 'graph' ? 'graph' : 'home',
   };
 }
 

@@ -41,6 +41,7 @@ const SITE: PublicSiteInfo = {
   cssUrl: null,
   canonicalBase: 'https://docs.example.com',
   indexing: true,
+  landing: 'home',
 };
 
 function stubFetch() {

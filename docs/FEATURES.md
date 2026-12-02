@@ -699,6 +699,12 @@ it exactly as they read a space with `instance` visibility.
   (view only: submitting needs a Folio account), PDF and Office files, the
   images and files that public pages use. On a phone the tree folds behind a
   menu button. The footer has "Powered by Folio" and "Sign in" links.
+- **Graph.** With `"landing": "graph"` in `.folio/site.json` the site root
+  opens the graph of the public pages, the links between them and the page
+  tree, and the left column's first row reads "Graph". A node opens its page
+  on the site. The home page is then an ordinary page with its own canonical
+  address. Without it the root opens the home page, as before. The key is
+  edited in the file; a save from Site & PDF settings keeps it.
 - **Downloads** (opt-in per space): a page as Markdown, PDF or DOCX. PDF and
   DOCX are rate limited per address (`PUBLIC_EXPORT_PER_MINUTE`, default 6); a
   visitor's search query is cut at 200 characters.
@@ -743,7 +749,7 @@ it exactly as they read a space with `instance` visibility.
   `url()` keeps only `data:` images and fonts and files from `.folio/assets/`
   (anything else becomes `none`) and a file over 256 KB is not applied; the
   editor shows the same warnings. Stable selectors are `.folio-site` and
-  `[data-folio-site-part="header|sidebar|main|footer|page"]`. No JavaScript and
+  `[data-folio-site-part="header|sidebar|main|footer|page|graph"]`. No JavaScript and
   no third-party snippets.
 - **SEO.** The server renders a `<head>` for every public page: title (page
   title, then site title), description (the page's front matter `description`,

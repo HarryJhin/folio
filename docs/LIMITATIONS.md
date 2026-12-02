@@ -255,7 +255,9 @@ Link previews in Slack and Microsoft Teams ([setup](CHAT-PREVIEWS.md)).
     larger space the 10,000 most recently changed pages you can open are kept,
     and the view says so and suggests the local graph. There is no time-lapse
     animation, no saved layouts or pinned nodes (positions are computed again on
-    every open), no 3D, and no graph on public sites or share links. The local
+    every open), no 3D, and no graph on share links. A public site draws its
+    public pages, the links between them and the page tree's edges: no tag,
+    file or unresolved nodes and no settings panel. The local
     graph is only in the side panel of a document; tables, boards and forms
     have no such panel, so open their neighbourhood from the space's graph. A
     link to a page you cannot open is left out entirely, so a graph can look

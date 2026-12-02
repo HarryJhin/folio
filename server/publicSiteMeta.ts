@@ -32,7 +32,7 @@ import {
   findPublicMovedPage,
   getPublicSpace,
   isPublicPage,
-  publicHomePageId,
+  publicRootPageId,
   resolvePublicSiteByHost,
   siteIndexable,
   type PublicSpace,
@@ -174,7 +174,7 @@ export async function resolvePublicSiteHead(hostname: string | undefined, pathna
     const siteTitle = site.title?.trim() || record.name;
     const base = canonicalSiteBase(record, requestOrigin);
     const origin = new URL(base).origin;
-    const homePageId = await publicHomePageId(record.slug);
+    const homePageId = await publicRootPageId(record.slug);
     const indexable = siteIndexable(record);
 
     const assetAbs = async (name: string | undefined): Promise<string | undefined> => {

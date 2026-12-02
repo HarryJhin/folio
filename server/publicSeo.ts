@@ -31,7 +31,8 @@ import {
   getPublicSpace,
   isPathCanonical,
   listPublicSpaces,
-  publicHomePageId,
+  publicLanding,
+  publicRootPageId,
   publicReadablePageIds,
   resolvePublicSiteByHost,
   siteIndexable,
@@ -92,10 +93,11 @@ interface SitemapRow {
 export async function sitemapXml(record: PublicSpace, originFallback: string): Promise<string | null> {
   if (!siteIndexable(record)) return null;
   const base = canonicalSiteBase(record, originFallback);
-  const [rows, readable, homePageId] = await Promise.all([
+  const [rows, readable, homePageId, landing] = await Promise.all([
     query<SitemapRow>('SELECT id, path, kind, updated_at FROM pages_index WHERE space_slug = $1 ORDER BY path', [record.slug]),
     publicReadablePageIds(record.slug),
-    publicHomePageId(record.slug),
+    publicRootPageId(record.slug),
+    publicLanding(record.slug),
   ]);
   const contentDir = storage.getSpaceDir(record.slug);
   const urls: Array<{ loc: string; lastmod: string; home: boolean }> = [];
@@ -110,6 +112,8 @@ export async function sitemapXml(record: PublicSpace, originFallback: string): P
       home: row.id === homePageId,
     });
   }
+  // A site that opens on the graph has no root page: the root is listed on its own, before the pages.
+  if (landing === 'graph') urls.push({ loc: canonicalPageUrl(base, null, null), lastmod: '', home: true });
   urls.sort((a, b) => Number(b.home) - Number(a.home));
   const body = urls
     .map((u) => `  <url>\n    <loc>${xmlEscape(u.loc)}</loc>\n${u.lastmod ? `    <lastmod>${u.lastmod}</lastmod>\n` : ''}  </url>`)

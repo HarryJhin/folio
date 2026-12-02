@@ -28,7 +28,7 @@ import * as awarenessProtocol from 'y-protocols/awareness';
 import * as syncProtocol from 'y-protocols/sync';
 import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
-import type { PublicPagePayload, PublicSiteInfo, SearchHit, TreeNode, User } from '../shared/contracts.js';
+import type { GraphResponse, PublicPagePayload, PublicSiteInfo, SearchHit, TreeNode, User } from '../shared/contracts.js';
 import * as authStore from './auth/store.js';
 import * as session from './auth/session.js';
 import * as collab from './collab.js';
@@ -40,7 +40,9 @@ import * as pageAccess from './pageAccess.js';
 import { __resetRateLimitsForTests } from './rateLimit.js';
 import { renderIndexHtml } from './pageMeta.js';
 import { getPublicSettings, registerPublicSiteRoutes, updatePublicSettings } from './publicSiteRoutes.js';
-import { getSpacePublicSettings, invalidatePublicSiteCache, publicSiteUrls, publicSiteForShell, resolvePublicSiteByHost } from './publicSites.js';
+import { resolvePublicSiteHead } from './publicSiteMeta.js';
+import { getPublicSpace, getSpacePublicSettings, invalidatePublicSiteCache, publicSiteUrls, publicSiteForShell, resolvePublicSiteByHost } from './publicSites.js';
+import { sitemapXml } from './publicSeo.js';
 import * as storage from './storage.js';
 import { restoreTrashItem } from './trash/service.js';
 
@@ -315,6 +317,52 @@ describe('public sites (real PG)', () => {
     expect((await get(`/api/public/spaces/${pub}/search?q=%20%20`)).json<{ hits: SearchHit[] }>().hits).toEqual([]);
     expect((await get(`/api/public/spaces/${pub}/search?q=${'x'.repeat(500)}`)).statusCode).toBe(200);
     expect((await get(`/api/public/spaces/${other}/search?q=zebrafish`)).json<{ hits: SearchHit[] }>().hits).toEqual([]); // this space only
+  });
+
+  it('graph: public pages, their tree and the links between them only; no tag, file or ghost node whatever the query asks; 404 unless public', async () => {
+    const elsewhere = await doc(other, '', 'Elsewhere', 'Another public space.');
+    const linker = await doc(
+      pub,
+      '',
+      'Linker',
+      `[guide](guide.md) [secret](secret.md) [rules](.agent/rules.md) [weekly](_templates/weekly.md) [private](/s/${priv}/p/${privPage.id}) [other](/s/${other}/p/${elsewhere.id}) [[Nowhere]] ![shot](img/shot.png) #topic`,
+    );
+    await storage.scanSpace(pub);
+    try {
+      const graph = (await get(`/api/public/spaces/${pub}/graph?tags=1&files=1&unresolved=1&tree=1`)).json<GraphResponse>();
+      const ids = new Set(graph.nodes.map((n) => n.id));
+      for (const open of [guide.id, part.id, linker.id]) expect(ids.has(open), open).toBe(true);
+      for (const closed of [secret.id, hidden.id, agentRules.id, template.id, privPage.id, instPage.id, elsewhere.id]) expect(ids.has(closed), closed).toBe(false);
+      expect(graph.nodes.filter((n) => n.kind === 'tag' || n.kind === 'file' || n.kind === 'unresolved')).toEqual([]);
+      expect(graph.edges.some((e) => e.source === linker.id && e.target === guide.id && e.kind !== 'tree')).toBe(true);
+      expect(graph.edges.every((e) => ids.has(e.source) && ids.has(e.target))).toBe(true);
+    } finally {
+      await storage.deletePage(linker.id);
+      await storage.deletePage(elsewhere.id);
+    }
+    for (const closed of [priv, inst]) expect((await get(`/api/public/spaces/${closed}/graph`)).statusCode, closed).toBe(404);
+  });
+
+  it('landing in site.json decides what the site root is: with the graph the home page is canonical at its own /p/<id>, otherwise at the root', async () => {
+    const canonical = async (pathname: string) => (await resolvePublicSiteHead('folio.example.com', pathname, 'https://folio.example.com'))?.site?.seo?.canonical;
+    const info = (await get(`/api/public/spaces/${pub}`)).json<PublicSiteInfo>();
+    expect(info.landing).toBe('home');
+    const home = info.homePageId!;
+    expect(await canonical(`/public/${pub}/p/${home}`)).toBe(`https://folio.example.com/public/${pub}`);
+
+    const siteJson = path.join(pubDir, '.folio', 'site.json');
+    await fs.mkdir(path.dirname(siteJson), { recursive: true });
+    await fs.writeFile(siteJson, JSON.stringify({ v: 1, landing: 'graph' }));
+    try {
+      expect((await get(`/api/public/spaces/${pub}`)).json<PublicSiteInfo>().landing).toBe('graph');
+      expect(await canonical(`/public/${pub}/p/${home}`)).toBe(`https://folio.example.com/public/${pub}/p/${home}`);
+      const sitemap = await sitemapXml((await getPublicSpace(pub))!, 'https://folio.example.com');
+      const locs = [...(sitemap ?? '').matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+      expect(locs[0]).toBe(`https://folio.example.com/public/${pub}`);
+      expect(locs).toContain(`https://folio.example.com/public/${pub}/p/${home}`);
+    } finally {
+      await fs.rm(siteJson, { force: true });
+    }
   });
 
   it('GET /files/<space>/... without a session: a public space\'s public pages and what they reference; 401 for a private space', async () => {

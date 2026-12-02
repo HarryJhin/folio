@@ -1367,6 +1367,10 @@ export const api = {
   resolvePublicPath: (slug: string, path: string) =>
     publicGet<{ id: string }>(`/api/public/spaces/${encodeURIComponent(slug)}/resolve?path=${encodeURIComponent(path)}`),
 
+  /** GET /api/public/spaces/:slug/graph — the link graph of the pages an anonymous visitor may read, with the tree's edges; no tag, file or unresolved nodes. */
+  getPublicGraph: (slug: string) =>
+    publicGet<import('@shared/contracts').GraphResponse>(`/api/public/spaces/${encodeURIComponent(slug)}/graph?tags=0&files=0&unresolved=0&tree=1`),
+
   /** GET /api/public/spaces/:slug/search?q= — this space only. */
   searchPublic: (slug: string, q: string) =>
     publicGet<{ hits: SearchHit[] }>(`/api/public/spaces/${encodeURIComponent(slug)}/search?q=${encodeURIComponent(q)}`),
