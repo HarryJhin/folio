@@ -359,6 +359,8 @@ export async function buildPublicSiteInfo(record: PublicSpace, mode: PublicSiteI
     canonicalBase: canonicalSiteBase(record, originFallback),
     indexing: siteIndexable(record),
     landing: site.landing === 'graph' ? 'graph' : 'home',
+    sidebar: site.sidebar !== false,
+    theme: site.theme ?? null,
   };
 }
 

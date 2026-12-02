@@ -138,6 +138,8 @@ export interface PublicSiteMeta {
   hostMode: boolean;
   /** 14.10.2026: the page's own SEO head; without it the space name is the title (as before). */
   seo?: PublicPageSeo;
+  /** `theme` in .folio/site.json: sent as `<meta name="folio-site-theme">` so the first paint already uses it (theme.ts restoreTheme). */
+  theme?: 'light' | 'dark';
 }
 
 function faviconType(href: string): string {
@@ -215,6 +217,7 @@ export function renderIndexHtml(html: string, requestOrigin: string, pathname: s
     const meta: PageMeta = { ...base, title: site.name, description: `${site.name} \u2014 published with Folio` };
     rendered = applyPageMeta(html, meta, requestUrl);
   }
+  if (site.theme) rendered = insertBeforeHeadClose(rendered, `<meta name="folio-site-theme" content="${site.theme}" />`);
   if (!site.hostMode) return rendered;
   return insertBeforeHeadClose(rendered, `<meta name="folio-public-site" content="${escapeHtmlAttr(site.slug)}" />`);
 }

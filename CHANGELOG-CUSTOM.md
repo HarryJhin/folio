@@ -4,6 +4,7 @@ Changes integrated into the `custom` branch, dated by source commit. Since 2026-
 
 ## 2026-12-02
 
+- A public site can leave out its left column and pin its color scheme: `"sidebar": false` and `"theme": "light"` or `"dark"` in `.folio/site.json`. Without the sidebar the page tree, the home or graph row, "Sign in", "Powered by Folio" and the phone menu button are gone; the header keeps the site name, the breadcrumbs and search. The theme is in the HTML shell, so the first paint uses it, and it wins over the visitor's own choice while the site is on screen.
 - A public site can open on the graph of its public pages: `"landing": "graph"` in `.folio/site.json`. The left column's first row then reads "Graph" instead of "Space home", a node opens its page on the site, and the home page gets its own canonical address. Without the key the site opens on the home page as before. `GET /api/public/spaces/:slug/graph` serves pages and tree edges through the public viewer, so restricted pages, `.agent/**` and `_templates/` stay out, and it never returns tag, file or unresolved nodes. [PR #12](https://github.com/HarryJhin/folio/pull/12)
 
 ## 2026-11-28

@@ -38,6 +38,8 @@ const SITE: PublicSiteInfo = {
   canonicalBase: 'https://folio.example.com/public/docs',
   indexing: true,
   landing: 'home',
+  sidebar: true,
+  theme: null,
 };
 
 const STORAGE_KEY = 'folio:public-ask:docs';

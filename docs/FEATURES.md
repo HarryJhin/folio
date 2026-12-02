@@ -705,6 +705,12 @@ it exactly as they read a space with `instance` visibility.
   on the site. The home page is then an ordinary page with its own canonical
   address. Without it the root opens the home page, as before. The key is
   edited in the file; a save from Site & PDF settings keeps it.
+- **Layout and scheme.** `"sidebar": false` in `.folio/site.json` leaves out
+  the left column - the page tree, the home or graph row, "Sign in" and
+  "Powered by Folio" - and the phone menu button; the header keeps the site
+  name, the breadcrumbs and search. `"theme": "light"` or `"dark"` shows the
+  site in that scheme whatever the visitor's system or own choice says: the
+  server puts it in the HTML shell, so the first paint already uses it.
 - **Downloads** (opt-in per space): a page as Markdown, PDF or DOCX. PDF and
   DOCX are rate limited per address (`PUBLIC_EXPORT_PER_MINUTE`, default 6); a
   visitor's search query is cut at 200 characters.
@@ -743,7 +749,7 @@ it exactly as they read a space with `instance` visibility.
   PDF settings from before (the `export` section of `<slug>.folio` and
   `<slug>.export.css`) are still read, and the first save of the PDF tab moves
   them into `.folio/` in one commit. The "Powered by Folio" footer is not
-  configurable.
+  configurable; it goes with the left column when `sidebar` is `false`.
 - **Site stylesheet.** `.folio/site.css` applies to the public site only, never
   inside the app. Before it is served, comments and `@import` are removed,
   `url()` keeps only `data:` images and fonts and files from `.folio/assets/`

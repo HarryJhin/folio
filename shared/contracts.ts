@@ -442,6 +442,10 @@ export interface PublicSiteInfo {
   indexing: boolean;
   /** What the site root opens (`landing` in .folio/site.json): 'graph' = the link graph of the public pages; 'home' (when not set) = the home page, or the tree when there is none. */
   landing: 'graph' | 'home';
+  /** `sidebar` in .folio/site.json: false leaves out the left column and the phone menu button. */
+  sidebar: boolean;
+  /** `theme` in .folio/site.json: the scheme the site always uses; null = the visitor's own. */
+  theme: 'light' | 'dark' | null;
 }
 
 /**
@@ -512,6 +516,10 @@ export const siteSettingsSchema = z
     llms: z.boolean().optional(),
     /** What the site root opens: 'graph' = the graph of the public pages; 'home' (the default) = the home page, or the tree when there is none. */
     landing: z.enum(['graph', 'home']).optional(),
+    /** `false` leaves out the left column (the page tree, the home or graph row, "Sign in" and "Powered by Folio") and the phone menu button. Shown when not set. */
+    sidebar: z.boolean().optional(),
+    /** Shows the site light or dark whatever the visitor chose or the system prefers; the visitor's setting when not set. */
+    theme: z.enum(['light', 'dark']).optional(),
   })
   .passthrough();
 export type SiteSettings = z.infer<typeof siteSettingsSchema>;
