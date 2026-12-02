@@ -177,7 +177,7 @@ function applySeoExtras(html: string, seo: PublicPageSeo): string {
 function pinShellTheme(html: string, theme: 'light' | 'dark'): string {
   const pinned = html
     .replace(/<html(?=[\s>])/, `<html data-theme="${theme}"`)
-    .replace(/(<meta\b[^>]*\bid="dark-theme-color"[^>]*\bmedia=")[^"]*"/, `$1${theme === 'dark' ? 'all' : 'not all'}"`);
+    .replace(/<meta\b[^>]*\bid="dark-theme-color"[^>]*>/, (tag) => tag.replace(/\bmedia="[^"]*"/, `media="${theme === 'dark' ? 'all' : 'not all'}"`));
   return insertBeforeHeadClose(pinned, `<meta name="folio-site-theme" content="${theme}" />`);
 }
 

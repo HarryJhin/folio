@@ -227,8 +227,8 @@ export async function resolvePublicSiteHead(hostname: string | undefined, pathna
           }
         : {}),
     };
-    // The theme goes with the site's own pages only: /share/… and /invite/… on a site host are the app's.
-    const theme = site.theme && (route.kind === 'home' || route.kind === 'page') ? { theme: site.theme } : {};
+    // The theme goes with the site's own addresses: /share/… and /invite/… on a site host are the app's.
+    const theme = site.theme && !/^\/(?:share|invite)(?:\/|$)/.test(rest) ? { theme: site.theme } : {};
     return { site: { slug: record.slug, name: record.name, hostMode, seo, ...theme }, status };
   } catch {
     return undefined;
