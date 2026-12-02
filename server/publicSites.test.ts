@@ -391,6 +391,27 @@ describe('public sites (real PG)', () => {
     }
   });
 
+  it('nav in site.json: public pages by path, in order; a restricted or missing page is left out', async () => {
+    const siteJson = path.join(pubDir, '.folio', 'site.json');
+    await fs.mkdir(path.dirname(siteJson), { recursive: true });
+    const nav = [
+      { label: 'Guide', page: guide.relPath },
+      { label: 'Secret', page: secret.relPath },
+      { label: 'Gone', page: 'nowhere.md' },
+      { label: 'Part', page: part.relPath },
+    ];
+    await fs.writeFile(siteJson, JSON.stringify({ v: 1, nav }));
+    try {
+      expect((await get(`/api/public/spaces/${pub}`)).json<PublicSiteInfo>().nav).toEqual([
+        { label: 'Guide', pageId: guide.id },
+        { label: 'Part', pageId: part.id },
+      ]);
+    } finally {
+      await fs.rm(siteJson, { force: true });
+    }
+    expect((await get(`/api/public/spaces/${pub}`)).json<PublicSiteInfo>().nav).toEqual([]);
+  });
+
   it('GET /files/<space>/... without a session: a public space\'s public pages and what they reference; 401 for a private space', async () => {
     const shot = await get(`/files/${pub}/img/shot.png?publicSite=${pub}`);
     expect(shot.headers['cache-control']).toBe('private, no-store');

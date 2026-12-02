@@ -40,6 +40,7 @@ const SITE: PublicSiteInfo = {
   landing: 'home',
   sidebar: true,
   theme: null,
+  nav: [],
 };
 
 const STORAGE_KEY = 'folio:public-ask:docs';

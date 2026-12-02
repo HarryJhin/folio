@@ -2065,6 +2065,7 @@
     "openMenu": "Open the page menu",
     "closeMenu": "Close the menu",
     "breadcrumbs": "Breadcrumbs",
+    "menu": "Site menu",
     "signIn": "Sign in",
     "poweredBy": "Powered by Folio",
     "formReadOnly": "This form can only be filled in inside Folio — sign in to submit it.",

@@ -61,6 +61,7 @@ const SITE: PublicSiteInfo = {
   landing: 'home',
   sidebar: true,
   theme: null,
+  nav: [],
 };
 
 function node(id: string, title: string, children: TreeNode[] = [], path = `${id}.md`): TreeNode {
@@ -251,6 +252,19 @@ describe('PublicSiteView', () => {
     expect(screen.queryByRole('link', { name: 'Sign in' })).toBeNull();
     expect(within(header()).getByRole('link', { name: 'Docs' }).getAttribute('href')).toBe('/public/docs');
     expect(within(header()).getByRole('button', { name: 'Search this site' })).toBeTruthy();
+  });
+
+  it("shows site.json's header links instead of the breadcrumbs, the current page's link marked", async () => {
+    stubFetch();
+    renderSite({ ...SITE, nav: [{ label: 'Install guide', pageId: 'p2' }, { label: 'All options', pageId: 'p3' }] }, '/public/docs/p/p2');
+
+    await waitFor(() => expect(screen.getByTestId('markdown-body').textContent).toContain('Run the installer.'));
+    const menu = within(header()).getByRole('navigation', { name: 'Site menu' });
+    expect(within(menu).getByRole('link', { name: 'Install guide' }).getAttribute('href')).toBe('/public/docs/p/p2');
+    expect(within(menu).getByRole('link', { name: 'Install guide' }).getAttribute('aria-current')).toBe('page');
+    expect(within(menu).getByRole('link', { name: 'All options' }).getAttribute('aria-current')).toBeNull();
+    expect(within(header()).queryByRole('navigation', { name: 'Breadcrumbs' })).toBeNull();
+    expect(within(header()).getByRole('link', { name: 'Docs' }).getAttribute('href')).toBe('/public/docs');
   });
 
   it("pins site.json's theme on <html> while the site is on screen", async () => {

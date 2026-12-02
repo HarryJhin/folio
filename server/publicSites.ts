@@ -332,6 +332,16 @@ export async function publicHomePageId(slug: string): Promise<string | null> {
 }
 
 /** The payload of GET /api/public/site and GET /api/public/spaces/:slug. */
+/** site.json's header links whose pages a visitor may read, in order; a missing or closed page is left out. */
+async function publicNavLinks(slug: string, items: NonNullable<SiteSettings['nav']>): Promise<PublicSiteInfo['nav']> {
+  const links: PublicSiteInfo['nav'] = [];
+  for (const item of items) {
+    const entry = await storage.resolve(slug, item.page).catch(() => undefined);
+    if (entry && (await isPublicPage({ id: entry.id, space: slug, relPath: entry.path }))) links.push({ label: item.label, pageId: entry.id });
+  }
+  return links;
+}
+
 export async function buildPublicSiteInfo(record: PublicSpace, mode: PublicSiteInfo['mode'], originFallback: string): Promise<PublicSiteInfo> {
   const homePageId = await publicHomePageId(record.slug);
   // Appearance lives in the repository (.folio/); a broken file never breaks the site.
@@ -361,6 +371,7 @@ export async function buildPublicSiteInfo(record: PublicSpace, mode: PublicSiteI
     landing: site.landing === 'graph' ? 'graph' : 'home',
     sidebar: site.sidebar !== false,
     theme: site.theme ?? null,
+    nav: await publicNavLinks(record.slug, site.nav ?? []),
   };
 }
 

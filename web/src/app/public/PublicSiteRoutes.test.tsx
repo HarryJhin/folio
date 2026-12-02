@@ -44,6 +44,7 @@ const SITE: PublicSiteInfo = {
   landing: 'home',
   sidebar: true,
   theme: null,
+  nav: [],
 };
 
 function stubFetch() {

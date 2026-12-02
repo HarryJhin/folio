@@ -240,33 +240,54 @@ export function PublicSiteView({ site, pageId }: PublicSiteViewProps) {
               <MenuIcon size={18} aria-hidden="true" />
             </button>
           )}
-          <nav aria-label={t('publicSite.breadcrumbs')} className="min-w-0 flex-1">
-            <ol className="flex min-w-0 items-center gap-1 text-sm text-neutral-500 dark:text-neutral-400">
-              <li className="min-w-0 shrink-0 truncate">
-                <Link to={publicHomeUrl(site)} className="hover:text-neutral-900 dark:hover:text-neutral-100">
-                  {siteName}
-                </Link>
-              </li>
-              {crumbs.map((crumb) => (
-                <Fragment key={crumb.key}>
-                  <li aria-hidden="true" className="shrink-0">
-                    <ChevronRight size={13} />
-                  </li>
-                  <li className="min-w-0 truncate">
-                    {crumb.to ? (
-                      <Link to={crumb.to} className="hover:text-neutral-900 dark:hover:text-neutral-100">
-                        {crumb.title}
-                      </Link>
-                    ) : (
-                      <span aria-current={crumb.current ? 'page' : undefined} className={crumb.current ? 'font-medium text-neutral-900 dark:text-neutral-100' : undefined}>
-                        {crumb.title}
-                      </span>
-                    )}
-                  </li>
-                </Fragment>
-              ))}
-            </ol>
-          </nav>
+          {site.nav?.length ? (
+            <>
+              <Link to={publicHomeUrl(site)} className="shrink-0 text-sm font-semibold tracking-tight text-neutral-900 dark:text-neutral-100">
+                {siteName}
+              </Link>
+              {/* The site's own header links (site.json `nav`) take the breadcrumbs' place; on a phone they scroll sideways. */}
+              <nav aria-label={t('publicSite.menu')} data-folio-site-part="nav" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+                {site.nav.map((item) => (
+                  <Link
+                    key={item.pageId}
+                    to={publicPageUrl(site, item.pageId)}
+                    aria-current={effectiveId === item.pageId ? 'page' : undefined}
+                    className="shrink-0 rounded-md px-2 py-1 text-sm whitespace-nowrap text-neutral-600 hover:text-neutral-900 aria-[current=page]:font-medium aria-[current=page]:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100 dark:aria-[current=page]:text-neutral-100"
+                  >
+                    {item.label}
+                  </Link>
+                ))}
+              </nav>
+            </>
+          ) : (
+            <nav aria-label={t('publicSite.breadcrumbs')} className="min-w-0 flex-1">
+              <ol className="flex min-w-0 items-center gap-1 text-sm text-neutral-500 dark:text-neutral-400">
+                <li className="min-w-0 shrink-0 truncate">
+                  <Link to={publicHomeUrl(site)} className="hover:text-neutral-900 dark:hover:text-neutral-100">
+                    {siteName}
+                  </Link>
+                </li>
+                {crumbs.map((crumb) => (
+                  <Fragment key={crumb.key}>
+                    <li aria-hidden="true" className="shrink-0">
+                      <ChevronRight size={13} />
+                    </li>
+                    <li className="min-w-0 truncate">
+                      {crumb.to ? (
+                        <Link to={crumb.to} className="hover:text-neutral-900 dark:hover:text-neutral-100">
+                          {crumb.title}
+                        </Link>
+                      ) : (
+                        <span aria-current={crumb.current ? 'page' : undefined} className={crumb.current ? 'font-medium text-neutral-900 dark:text-neutral-100' : undefined}>
+                          {crumb.title}
+                        </span>
+                      )}
+                    </li>
+                  </Fragment>
+                ))}
+              </ol>
+            </nav>
+          )}
           <PublicSearch site={site} />
           {site.allowAssistant && <PublicAssistantSlot site={site} pageId={effectiveId} />}
           {site.allowDownload && page && page.kind !== 'folder' && (

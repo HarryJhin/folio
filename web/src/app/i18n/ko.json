@@ -2129,6 +2129,7 @@
     "openMenu": "페이지 메뉴 열기",
     "closeMenu": "메뉴 닫기",
     "breadcrumbs": "현재 위치",
+    "menu": "사이트 메뉴",
     "signIn": "로그인",
     "poweredBy": "Folio로 제작",
     "formReadOnly": "이 양식을 제출하려면 Folio에 로그인하세요.",
