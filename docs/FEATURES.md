@@ -699,6 +699,10 @@ it exactly as they read a space with `instance` visibility.
   (view only: submitting needs a Folio account), PDF and Office files, the
   images and files that public pages use. On a phone the tree folds behind a
   menu button. The footer has "Powered by Folio" and "Sign in" links.
+- **Graph.** When the space's first view is the graph (the default), the site
+  root opens the graph of the public pages and the links between them, and the
+  left column's first row reads "Graph". A node opens its page on the site.
+  With Space home selected, the root opens the home page instead.
 - **Downloads** (opt-in per space): a page as Markdown, PDF or DOCX. PDF and
   DOCX are rate limited per address (`PUBLIC_EXPORT_PER_MINUTE`, default 6); a
   visitor's search query is cut at 200 characters.

@@ -398,7 +398,7 @@ links are edges, and the biggest hubs carry their names.
 - **Agents can read it too.** The MCP tool `get_graph` returns the same graph, and
   the built-in assistant uses it.
 
-The limits (10,000 pages, no graph on public sites) are in
+The limits (10,000 pages, no graph on share links) are in
 [docs/LIMITATIONS.md](docs/LIMITATIONS.md).
 
 ---
@@ -866,9 +866,11 @@ and a primary address are in the publishing dialog.
 | `https://<label>.sites.example.com` | When the operator sets `PUBLIC_SITES_DOMAIN=sites.example.com` and the space administrator picks a label. Needs wildcard DNS, a wildcard certificate and a reverse proxy that routes those hosts to Folio. |
 | `https://docs.example.com` | A custom domain for one space: a CNAME to the host of your Folio, and the reverse proxy routing that host to Folio, with a certificate for it. |
 
-- **What visitors get.** The page tree, search inside the space, documents,
-  data tables (live, read-only), whiteboards as pictures, forms (view only) and
-  PDF and Office files, with breadcrumbs and a layout for phones.
+- **What visitors get.** The page tree, search inside the space, the graph of
+  the public pages, documents, data tables (live, read-only), whiteboards as
+  pictures, forms (view only) and PDF and Office files, with breadcrumbs and a
+  layout for phones. The site opens on the graph or on the home page, following
+  the space's first view setting.
 - **Downloads** as Markdown, PDF or DOCX, switched on per space.
 - **Ask Folio AI**, switched on per space: visitors ask questions and the
   assistant answers in Ask mode only, from the public pages of that one space,

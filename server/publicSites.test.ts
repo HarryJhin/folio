@@ -28,7 +28,7 @@ import * as awarenessProtocol from 'y-protocols/awareness';
 import * as syncProtocol from 'y-protocols/sync';
 import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
-import type { PublicPagePayload, PublicSiteInfo, SearchHit, TreeNode, User } from '../shared/contracts.js';
+import type { GraphResponse, PublicPagePayload, PublicSiteInfo, SearchHit, TreeNode, User } from '../shared/contracts.js';
 import * as authStore from './auth/store.js';
 import * as session from './auth/session.js';
 import * as collab from './collab.js';
@@ -315,6 +315,16 @@ describe('public sites (real PG)', () => {
     expect((await get(`/api/public/spaces/${pub}/search?q=%20%20`)).json<{ hits: SearchHit[] }>().hits).toEqual([]);
     expect((await get(`/api/public/spaces/${pub}/search?q=${'x'.repeat(500)}`)).statusCode).toBe(200);
     expect((await get(`/api/public/spaces/${other}/search?q=zebrafish`)).json<{ hits: SearchHit[] }>().hits).toEqual([]); // this space only
+  });
+
+  it('graph: the public page set and the edges between those pages only; the site info carries the first view; 404 unless public', async () => {
+    expect((await get(`/api/public/spaces/${pub}`)).json<PublicSiteInfo>().firstView).toBe('graph');
+    const graph = (await get(`/api/public/spaces/${pub}/graph?tags=0&files=0&unresolved=0&tree=1`)).json<GraphResponse>();
+    const ids = new Set(graph.nodes.map((n) => n.id));
+    for (const open of [guide.id, part.id]) expect(ids.has(open), open).toBe(true);
+    for (const closed of [secret.id, hidden.id, agentRules.id, template.id, privPage.id, instPage.id]) expect(ids.has(closed), closed).toBe(false);
+    expect(graph.edges.every((e) => ids.has(e.source) && ids.has(e.target))).toBe(true);
+    for (const closed of [priv, inst]) expect((await get(`/api/public/spaces/${closed}/graph`)).statusCode, closed).toBe(404);
   });
 
   it('GET /files/<space>/... without a session: a public space\'s public pages and what they reference; 401 for a private space', async () => {

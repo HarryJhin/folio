@@ -846,7 +846,9 @@ The home route returns to the last accessible space the user visited. On a first
 visit or after access changes, it opens the visible primary space named in
 `FOLIO_DEFAULT_SPACE`, falling back to the first accessible space in list order.
 A direct link to `/s/<slug>` opens that space's configured first view. Graph is
-the default. Space admins can select Space home in Space settings.
+the default. Space admins can select Space home in Space settings. A published
+space's site follows the same setting: its root opens the graph of the public
+pages, or the home page.
 
 Global member searches prioritize primary spaces and honor the reference list. Explicit
 space-scoped searches use the requested space. If a reference contains copies of topic

@@ -19,6 +19,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
   updateSpacePublicSettingsBodySchema,
   type EmbedPayload,
+  type GraphResponse,
   type PublicPageLinks,
   type PublicPagePayload,
   type PublicSiteInfo,
@@ -31,6 +32,7 @@ import { recordAudit } from './audit.js';
 import * as session from './auth/session.js';
 import { assertNoDemoPublicHostnames, isDemoMode } from './demo.js';
 import { buildEmbed, parseEmbedDepth } from './embed.js';
+import * as graph from './graph.js';
 import { forbidden, notFound } from './errors.js';
 import { registerPublicSiteExportRoutes } from './export/routes.js';
 import { getPageLinks } from './indexV2/read.js';
@@ -135,6 +137,14 @@ export function registerPublicSiteRoutes(app: FastifyInstance): void {
     const site = await requirePublicSpace(request);
     const q = queryString(request.query, 'q').trim().slice(0, MAX_PUBLIC_QUERY_LENGTH);
     return { hits: q ? await searchPublicSpace(q, site.slug) : [] };
+  });
+
+  // The space's link graph as the anonymous reader sees it: the public page set only (accessSql.ts, viewer kind 'public'),
+  // so a restricted page is never a node and a link to it is not drawn. Same options as GET /api/spaces/:space/graph.
+  app.get('/api/public/spaces/:slug/graph', async (request): Promise<GraphResponse> => {
+    const site = await requirePublicSpace(request);
+    const q = request.query as Record<string, unknown>;
+    return graph.getSpaceGraph(site.slug, { kind: 'public', space: site.slug }, graph.parseGraphOptions(q), graph.clampGraphLimit(q?.limit));
   });
 
   // .../pages/:id/export.(md|pdf|docx) - opt-in per space, throttled per IP.

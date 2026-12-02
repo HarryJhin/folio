@@ -32,7 +32,7 @@ Open guest collaboration sockets recheck their share or publication for every ba
 
 A trash restore holds the destination’s file permissions until the saved grants are installed. Restoring a pre-067 trash item begins with an empty repository-file grant list because its prior editor approvals are unknown. An interrupted restore can be retried after indexing when the saved paths still have the same page IDs. If that identity check fails or the process stopped between the file move and indexing, recover the database and files together from the pre-restore backup before retrying. The pending row preserves the original destination and blocks purging its trash item.
 
-Migration `065_space_first_view.sql` stores the first view per space. Signed-in space entry opens the graph by default. Space admins can select Space home in Space settings. The sidebar home and `/s/<space>/home` open the root index or directory listing. Public sites keep their document landing page.
+Migration `065_space_first_view.sql` stores the first view per space. Signed-in space entry opens the graph by default. Space admins can select Space home in Space settings. The sidebar home and `/s/<space>/home` open the root index or directory listing. A public site follows the same setting: with the graph, its root opens the graph of the public pages (`PublicGraph`, a lazy chunk over `GET /api/public/spaces/:slug/graph`) and the sidebar's first row reads "Graph" instead of "Space home"; with Space home, the root opens the home page as before.
 
 Set `FOLIO_DISABLE_ASSISTANT=1` on deployments that provide AI access through external MCP clients and want to turn off the built-in chat. The server reports this setting in `AuthState.assistantDisabled`.
 
@@ -600,8 +600,10 @@ PostgreSQL, not in Git.
   leads to the main host, and `GuestGate` sends signed-out visitors of
   `/s/<slug>/…` of a public space to the site (`?signin=1` opts out).
 - **Server.** `server/publicSiteRoutes.ts`: anonymous `GET /api/public/site`
-  (by Host), `/api/public/spaces/:slug`, `…/tree`, `…/pages/:id`, `…/resolve`
-  and `…/search` (query cut at 200 characters, at most 50 hits). `buildPageDoc`
+  (by Host), `/api/public/spaces/:slug`, `…/tree`, `…/pages/:id`, `…/resolve`,
+  `…/search` (query cut at 200 characters, at most 50 hits) and `…/graph`
+  (`graph.getSpaceGraph` with the public viewer of `accessSql.ts`, so the
+  public page set only). `buildPageDoc`
   is shared with `/api/pages/:id` and the share route. Downloads
   (`…/pages/:id/export.md|pdf|docx`) exist only when the space allows them;
   PDF and DOCX are limited per address (`PUBLIC_EXPORT_PER_MINUTE`, a sliding

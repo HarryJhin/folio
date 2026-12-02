@@ -21,6 +21,10 @@ vi.mock('../../markdown', () => ({
   ),
 }));
 
+vi.mock('./PublicGraph', () => ({
+  PublicGraph: ({ site }: { site: PublicSiteInfo }) => <div data-testid="public-graph">{site.space}</div>,
+}));
+
 vi.mock('../routes/TablePageView', () => ({
   TablePageView: ({ collabParams }: { collabParams?: { publicSite?: string } }) => <div data-testid="table-site">{collabParams?.publicSite}</div>,
 }));
@@ -54,6 +58,7 @@ const SITE: PublicSiteInfo = {
   cssUrl: null,
   canonicalBase: 'https://folio.example.com/public/docs',
   indexing: true,
+  firstView: 'home',
 };
 
 function node(id: string, title: string, children: TreeNode[] = [], path = `${id}.md`): TreeNode {
@@ -202,6 +207,18 @@ describe('PublicSiteView', () => {
     renderSite(SITE, '/public/docs/p/p1');
     await waitFor(() => expect(screen.getByTestId('markdown-body').textContent).toContain('Welcome to the guide.'));
     expect(within(sidebar()).getByRole('link', { name: 'Space home' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('opens the graph at the site root when the space\'s first view is the graph, with "Graph" in place of "Space home"', async () => {
+    const fetchMock = stubFetch();
+    renderSite({ ...SITE, firstView: 'graph' }, '/public/docs');
+
+    expect((await screen.findByTestId('public-graph')).textContent).toBe('docs');
+    const graphRow = within(sidebar()).getByRole('link', { name: 'Graph' });
+    expect(graphRow.getAttribute('href')).toBe('/public/docs');
+    expect(graphRow.getAttribute('aria-current')).toBe('page');
+    expect(within(sidebar()).queryByRole('link', { name: 'Space home' })).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/public/spaces/docs/pages/p1', expect.anything());
   });
 
   it('in host mode "Space home" and the tree are rooted at "/"', async () => {

@@ -440,6 +440,8 @@ export interface PublicSiteInfo {
   /** The canonical absolute URL of the site root (according to primaryHost). */
   canonicalBase: string;
   indexing: boolean;
+  /** What the site root opens: the space's First view setting. 'graph' = the link graph of the public pages; 'home' = the home page, or the tree when there is none. */
+  firstView: SpaceFirstView;
 }
 
 /**
@@ -448,6 +450,7 @@ export interface PublicSiteInfo {
  *   GET /api/public/spaces/:slug/pages/:id          → PublicPagePayload       (same PageDoc as GET /api/pages/:id; 404 for restricted/.agent/other space)
  *   GET /api/public/spaces/:slug/resolve?path=      → { id: string }         (relative .md links)
  *   GET /api/public/spaces/:slug/search?q=          → { hits: SearchHit[] }  (this space only)
+ *   GET /api/public/spaces/:slug/graph              → GraphResponse          (public pages only; same options as the session route)
  *   GET /api/public/spaces/:slug/pages/:id/export.(md|pdf|docx)?children=0|1 → file; 404 unless allowDownload
  * Files: GET /files/:space/<path> for a public space's non-restricted page files and the files they reference.
  * Collab: WS /collab/<pageId> admits an anonymous viewer (read-only) for a public space's non-restricted page (tables render live).
