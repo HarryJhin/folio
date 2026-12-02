@@ -190,7 +190,8 @@ A space set to public is readable by anyone, without an account
     A page's own SEO fields (`description`, `image`, `unlisted`) are front matter
     keys edited by hand. The site answers on every address it has and only
     declares the primary one as canonical; it does not redirect the others. The
-    footer "Powered by Folio" cannot be changed. To keep a page out of search
+    footer "Powered by Folio" cannot be changed; it goes with the left column
+    when `.folio/site.json` sets `"sidebar": false`. To keep a page out of search
     engines, set `unlisted: true` in its front matter (it stays readable to
     anyone with the link), switch indexing off for the site, or restrict the
     page; the public demo is never indexed.

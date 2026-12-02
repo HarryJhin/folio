@@ -1,10 +1,11 @@
-import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ChevronRight, House, LogIn, Menu as MenuIcon, Waypoints, X } from 'lucide-react';
 import type { PublicSiteInfo } from '@shared/contracts';
 import { api, ApiError } from '../api';
+import { pinSiteTheme } from '../../theme';
 import { getTopLevelNodes, treeNodeDisplayTitles } from '../sidebar/treeUtils';
 import { PublicAssistantSlot } from './PublicAssistantSlot';
 import { PublicDownloadMenu } from './PublicDownloadMenu';
@@ -24,9 +25,9 @@ export interface PublicSiteViewProps {
 }
 
 /**
- * The public site's shell, laid out like the app's: a left column (the space name, "Space home" - or "Graph"
- * when the space opens on its graph - the page tree, and a footer pinned to its bottom with "Sign in" and
- * "Powered by Folio") and a main column
+ * The public site's shell, laid out like the app's: a left column (the logo and space name, "Space home" - or
+ * "Graph" when the space opens on its graph - the page tree, and a footer pinned to its bottom with "Sign in" and
+ * "Powered by Folio"; left out with the phone menu button when site.json sets `sidebar` to false) and a main column
  * whose header carries the breadcrumbs, search, "Ask AI" and download, over the page. Rendered OUTSIDE
  * <AuthProvider> (see App.tsx), so nothing in it may touch a session: it reads the anonymous
  * /api/public/** routes only and builds every link with publicSite.ts. On a phone the left column
@@ -76,6 +77,12 @@ export function PublicSiteView({ site, pageId }: PublicSiteViewProps) {
       document.title = original;
     };
   }, [page, spaceName]);
+
+  // site.json's theme over the visitor's own choice (null: the choice, also when the shell had pinned one); it comes back when the site unmounts.
+  useLayoutEffect(() => {
+    pinSiteTheme(site.theme);
+    return () => pinSiteTheme(null);
+  }, [site.theme]);
 
   // The site's stylesheet (.folio/site.css, sanitized by the server): linked while the site is on screen. A server-rendered
   // <link> to the same URL is reused, not duplicated, and stays when the site unmounts.
@@ -135,84 +142,86 @@ export function PublicSiteView({ site, pageId }: PublicSiteViewProps) {
 
   return (
     <div className="folio-site flex h-full min-h-0 bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
-      {menuOpen && <div className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={() => setMenuOpen(false)} aria-hidden="true" />}
+      {site.sidebar !== false && menuOpen && <div className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={() => setMenuOpen(false)} aria-hidden="true" />}
 
-      <aside
-        aria-label={siteName}
-        data-folio-site-part="sidebar"
-        className={`${
-          menuOpen ? 'fixed inset-y-0 left-0 z-40 flex shadow-xl' : 'hidden'
-        } w-72 max-w-[85vw] shrink-0 flex-col border-r border-neutral-200 bg-neutral-50 md:static md:z-auto md:flex md:max-w-none md:shadow-none dark:border-neutral-800 dark:bg-neutral-900`}
-      >
-        {/* Same row as the app sidebar's top (h-14, hairline below), so the two columns line up with the header. */}
-        <div className="flex h-14 shrink-0 items-center gap-2 border-b border-neutral-200 px-4 dark:border-neutral-800">
+      {site.sidebar !== false && (
+        <aside
+          aria-label={siteName}
+          data-folio-site-part="sidebar"
+          className={`${
+            menuOpen ? 'fixed inset-y-0 left-0 z-40 flex shadow-xl' : 'hidden'
+          } w-72 max-w-[85vw] shrink-0 flex-col border-r border-neutral-200 bg-neutral-50 md:static md:z-auto md:flex md:max-w-none md:shadow-none dark:border-neutral-800 dark:bg-neutral-900`}
+        >
+          {/* Same row as the app sidebar's top (h-14, hairline below), so the two columns line up with the header. */}
+          <div className="flex h-14 shrink-0 items-center gap-2 border-b border-neutral-200 px-4 dark:border-neutral-800">
+            <Link
+              to={publicHomeUrl(site)}
+              onClick={() => setMenuOpen(false)}
+              className="flex min-w-0 flex-1 items-center gap-2 text-sm font-semibold tracking-tight text-neutral-900 dark:text-neutral-100"
+            >
+              {site.logoUrl && <img src={site.logoUrl} alt="" className="h-6 w-auto max-w-[8rem] shrink-0 object-contain" />}
+              <span className="min-w-0 truncate">{siteName}</span>
+            </Link>
+            <button
+              type="button"
+              aria-label={t('publicSite.closeMenu')}
+              onClick={() => setMenuOpen(false)}
+              className="rounded p-1 text-neutral-500 hover:bg-neutral-200/70 md:hidden dark:hover:bg-neutral-800"
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
+          </div>
+
+          {/* The app sidebar's "Space home" row, or "Graph" on a site that opens on the graph: highlighted while the home is open. */}
           <Link
             to={publicHomeUrl(site)}
             onClick={() => setMenuOpen(false)}
-            className="flex min-w-0 flex-1 items-center gap-2 text-sm font-semibold tracking-tight text-neutral-900 dark:text-neutral-100"
+            aria-current={atHome ? 'page' : undefined}
+            className={`mx-2 mt-2 flex shrink-0 items-center gap-2 rounded-md px-2 py-2 text-left text-sm md:py-1.5 ${
+              atHome
+                ? 'bg-neutral-200/70 font-medium text-neutral-900 dark:bg-neutral-700/60 dark:text-neutral-50'
+                : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800/70'
+            }`}
           >
-            {site.logoUrl && <img src={site.logoUrl} alt="" className="h-6 w-auto max-w-[8rem] shrink-0 object-contain" />}
-            <span className="min-w-0 truncate">{siteName}</span>
+            {graphFirst ? <Waypoints size={14} className="opacity-60" aria-hidden="true" /> : <House size={14} className="opacity-60" aria-hidden="true" />}
+            {graphFirst ? t('graph.title') : t('publicSite.nav.home')}
           </Link>
-          <button
-            type="button"
-            aria-label={t('publicSite.closeMenu')}
-            onClick={() => setMenuOpen(false)}
-            className="rounded p-1 text-neutral-500 hover:bg-neutral-200/70 md:hidden dark:hover:bg-neutral-800"
-          >
-            <X size={16} aria-hidden="true" />
-          </button>
-        </div>
 
-        {/* The app sidebar's "Space home" row, or "Graph" on a site that opens on the graph: highlighted while the home is open. */}
-        <Link
-          to={publicHomeUrl(site)}
-          onClick={() => setMenuOpen(false)}
-          aria-current={atHome ? 'page' : undefined}
-          className={`mx-2 mt-2 flex shrink-0 items-center gap-2 rounded-md px-2 py-2 text-left text-sm md:py-1.5 ${
-            atHome
-              ? 'bg-neutral-200/70 font-medium text-neutral-900 dark:bg-neutral-700/60 dark:text-neutral-50'
-              : 'text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800/70'
-          }`}
-        >
-          {graphFirst ? <Waypoints size={14} className="opacity-60" aria-hidden="true" /> : <House size={14} className="opacity-60" aria-hidden="true" />}
-          {graphFirst ? t('graph.title') : t('publicSite.nav.home')}
-        </Link>
+          <div className="mt-2 min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+            {treeQuery.isLoading && <p className="px-1.5 py-2 text-xs text-neutral-400">{t('ui.loading')}</p>}
+            {treeQuery.isError && <p className="px-1.5 py-2 text-xs text-red-600 dark:text-red-400">{t('publicSite.treeFailed')}</p>}
+            {treeQuery.data && (
+              <PublicTree
+                site={site}
+                nodes={nodes}
+                currentId={effectiveId}
+                onNavigate={() => setMenuOpen(false)}
+                ariaLabel={t('publicSite.tree.label')}
+              />
+            )}
+          </div>
 
-        <div className="mt-2 min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-          {treeQuery.isLoading && <p className="px-1.5 py-2 text-xs text-neutral-400">{t('ui.loading')}</p>}
-          {treeQuery.isError && <p className="px-1.5 py-2 text-xs text-red-600 dark:text-red-400">{t('publicSite.treeFailed')}</p>}
-          {treeQuery.data && (
-            <PublicTree
-              site={site}
-              nodes={nodes}
-              currentId={effectiveId}
-              onNavigate={() => setMenuOpen(false)}
-              ariaLabel={t('publicSite.tree.label')}
-            />
-          )}
-        </div>
-
-        {/* Pinned to the bottom like the app sidebar's user menu: the way into the app, and the product credit. */}
-        <div data-folio-site-part="footer" className="shrink-0 border-t border-neutral-200 p-2 dark:border-neutral-800">
-          <a
-            href={appPageUrl(site, effectiveId)}
-            className="flex items-center gap-2 rounded-md px-2 py-2 text-sm text-neutral-700 hover:bg-neutral-100 md:py-1.5 dark:text-neutral-300 dark:hover:bg-neutral-800/70"
-          >
-            <LogIn size={14} className="opacity-60" aria-hidden="true" />
-            {t('publicSite.signIn')}
-          </a>
-          {/* The product site, for promotion: a plain link (no nofollow) that opens in a new tab. */}
-          <a
-            href={FOLIO_PRODUCT_URL}
-            target="_blank"
-            rel="noopener"
-            className="block px-2 py-1 text-xs text-neutral-400 hover:text-neutral-700 dark:text-neutral-500 dark:hover:text-neutral-300"
-          >
-            {t('publicSite.poweredBy')}
-          </a>
-        </div>
-      </aside>
+          {/* Pinned to the bottom like the app sidebar's user menu: the way into the app, and the product credit. */}
+          <div data-folio-site-part="footer" className="shrink-0 border-t border-neutral-200 p-2 dark:border-neutral-800">
+            <a
+              href={appPageUrl(site, effectiveId)}
+              className="flex items-center gap-2 rounded-md px-2 py-2 text-sm text-neutral-700 hover:bg-neutral-100 md:py-1.5 dark:text-neutral-300 dark:hover:bg-neutral-800/70"
+            >
+              <LogIn size={14} className="opacity-60" aria-hidden="true" />
+              {t('publicSite.signIn')}
+            </a>
+            {/* The product site, for promotion: a plain link (no nofollow) that opens in a new tab. */}
+            <a
+              href={FOLIO_PRODUCT_URL}
+              target="_blank"
+              rel="noopener"
+              className="block px-2 py-1 text-xs text-neutral-400 hover:text-neutral-700 dark:text-neutral-500 dark:hover:text-neutral-300"
+            >
+              {t('publicSite.poweredBy')}
+            </a>
+          </div>
+        </aside>
+      )}
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {/* Heights and padding as the app's header (header/Header.tsx). No backdrop-blur and no z-index on purpose: the Ask AI sheet and the search dialog are `fixed` inside it, and a backdrop-filter would make the header their containing block. */}
@@ -220,15 +229,17 @@ export function PublicSiteView({ site, pageId }: PublicSiteViewProps) {
           data-folio-site-part="header"
           className="flex h-14 shrink-0 items-center gap-2 border-b border-neutral-200 bg-white px-3 dark:border-neutral-800 dark:bg-neutral-950"
         >
-          <button
-            type="button"
-            aria-label={t('publicSite.openMenu')}
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen(true)}
-            className="inline-flex shrink-0 items-center justify-center rounded-md p-1.5 text-neutral-500 hover:bg-neutral-100 max-md:min-h-10 max-md:min-w-10 md:hidden dark:hover:bg-neutral-800"
-          >
-            <MenuIcon size={18} aria-hidden="true" />
-          </button>
+          {site.sidebar !== false && (
+            <button
+              type="button"
+              aria-label={t('publicSite.openMenu')}
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen(true)}
+              className="inline-flex shrink-0 items-center justify-center rounded-md p-1.5 text-neutral-500 hover:bg-neutral-100 max-md:min-h-10 max-md:min-w-10 md:hidden dark:hover:bg-neutral-800"
+            >
+              <MenuIcon size={18} aria-hidden="true" />
+            </button>
+          )}
           <nav aria-label={t('publicSite.breadcrumbs')} className="min-w-0 flex-1">
             <ol className="flex min-w-0 items-center gap-1 text-sm text-neutral-500 dark:text-neutral-400">
               <li className="min-w-0 shrink-0 truncate">

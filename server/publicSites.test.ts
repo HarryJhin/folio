@@ -365,6 +365,32 @@ describe('public sites (real PG)', () => {
     }
   });
 
+  it('sidebar and theme come from site.json, and the theme reaches the HTML shell', async () => {
+    const before = (await get(`/api/public/spaces/${pub}`)).json<PublicSiteInfo>();
+    expect([before.sidebar, before.theme]).toEqual([true, null]);
+    const plain = await resolvePublicSiteHead('folio.example.com', `/public/${pub}`, 'https://folio.example.com');
+    const plainHtml = renderIndexHtml('<!doctype html><html lang="en"><head><title>Folio</title></head><body></body></html>', 'https://folio.example.com', `/public/${pub}`, plain?.site);
+    expect(plainHtml).not.toContain('data-theme');
+    expect(plainHtml).not.toContain('folio-site-theme');
+    const siteJson = path.join(pubDir, '.folio', 'site.json');
+    await fs.mkdir(path.dirname(siteJson), { recursive: true });
+    await fs.writeFile(siteJson, JSON.stringify({ v: 1, sidebar: false, theme: 'light' }));
+    try {
+      const after = (await get(`/api/public/spaces/${pub}`)).json<PublicSiteInfo>();
+      expect([after.sidebar, after.theme]).toEqual([false, 'light']);
+      const head = await resolvePublicSiteHead('folio.example.com', `/public/${pub}`, 'https://folio.example.com');
+      expect(head?.site?.theme).toBe('light');
+      const shell =
+        '<!doctype html><html lang="en"><head><title>Folio</title><meta name="theme-color" id="dark-theme-color" media="(prefers-color-scheme: dark)" content="#0a0a0a" /></head><body></body></html>';
+      const html = renderIndexHtml(shell, 'https://folio.example.com', `/public/${pub}`, head?.site);
+      expect(html).toContain('<html data-theme="light" lang="en">');
+      expect(html).toContain('id="dark-theme-color" media="not all"');
+      expect(html).toContain('<meta name="folio-site-theme" content="light" />');
+    } finally {
+      await fs.rm(siteJson, { force: true });
+    }
+  });
+
   it('GET /files/<space>/... without a session: a public space\'s public pages and what they reference; 401 for a private space', async () => {
     const shot = await get(`/files/${pub}/img/shot.png?publicSite=${pub}`);
     expect(shot.headers['cache-control']).toBe('private, no-store');

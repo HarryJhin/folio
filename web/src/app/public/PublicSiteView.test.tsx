@@ -59,6 +59,8 @@ const SITE: PublicSiteInfo = {
   canonicalBase: 'https://folio.example.com/public/docs',
   indexing: true,
   landing: 'home',
+  sidebar: true,
+  theme: null,
 };
 
 function node(id: string, title: string, children: TreeNode[] = [], path = `${id}.md`): TreeNode {
@@ -237,6 +239,27 @@ describe('PublicSiteView', () => {
     const trail = within(header()).getByRole('navigation', { name: 'Breadcrumbs' });
     expect(within(trail).getByText('Guide').getAttribute('aria-current')).toBe('page');
     expect(within(sidebar()).getByRole('link', { name: 'Graph' }).getAttribute('aria-current')).toBeNull();
+  });
+
+  it('leaves out the left column and the phone menu button when site.json turns the sidebar off', async () => {
+    stubFetch();
+    renderSite({ ...SITE, sidebar: false }, '/public/docs');
+
+    await waitFor(() => expect(screen.getByTestId('markdown-body').textContent).toContain('Welcome to the guide.'));
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open the page menu' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Sign in' })).toBeNull();
+    expect(within(header()).getByRole('link', { name: 'Docs' }).getAttribute('href')).toBe('/public/docs');
+    expect(within(header()).getByRole('button', { name: 'Search this site' })).toBeTruthy();
+  });
+
+  it("pins site.json's theme on <html> while the site is on screen", async () => {
+    stubFetch();
+    const view = renderSite({ ...SITE, theme: 'light' }, '/public/docs');
+
+    await waitFor(() => expect(document.documentElement.getAttribute('data-theme')).toBe('light'));
+    view.unmount();
+    expect(document.documentElement.hasAttribute('data-theme')).toBe(false);
   });
 
   it('in host mode "Space home" and the tree are rooted at "/"', async () => {
