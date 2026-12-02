@@ -217,7 +217,8 @@ export function renderIndexHtml(html: string, requestOrigin: string, pathname: s
     const meta: PageMeta = { ...base, title: site.name, description: `${site.name} \u2014 published with Folio` };
     rendered = applyPageMeta(html, meta, requestUrl);
   }
-  if (site.theme) rendered = insertBeforeHeadClose(rendered, `<meta name="folio-site-theme" content="${site.theme}" />`);
+  // site.json is schema-checked on read; the sink checks and escapes again so the shell never depends on that.
+  if (site.theme === 'light' || site.theme === 'dark') rendered = insertBeforeHeadClose(rendered, `<meta name="folio-site-theme" content="${escapeHtmlAttr(site.theme)}" />`);
   if (!site.hostMode) return rendered;
   return insertBeforeHeadClose(rendered, `<meta name="folio-public-site" content="${escapeHtmlAttr(site.slug)}" />`);
 }
