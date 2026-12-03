@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { splitMermaidFences } from './mermaidSplit';
+import { splitMermaidFences } from './markdownFences.js';
 
 describe('splitMermaidFences', () => {
   it('returns a single text segment when there is no mermaid fence', () => {

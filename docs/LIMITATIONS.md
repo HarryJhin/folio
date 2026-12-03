@@ -299,10 +299,20 @@ Link previews in Slack and Microsoft Teams ([setup](CHAT-PREVIEWS.md)).
     on a document in a native space; in a vault `status` is an ordinary property). A `base` code block inside a document is read-only; to edit cells
     open the base page itself. The visual editor keeps unchanged parts of the file
     byte for byte, but a filter it cannot express as a rule stays a raw
-    expression you edit as text, and formulas have no autocomplete yet. Share
-    links and public sites show a note instead of a base, because a base exposes
-    page properties; through MCP, `query_base` is refused on public sites and
-    returns at most 500 rows per call (100 by default).
+    expression you edit as text, and formulas have no autocomplete yet. A share
+    link shows a note instead of a base, because a base exposes page
+    properties. A public site shows a base to anyone: its visitors get the
+    values the view shows (its columns, groups, summaries and card covers), so
+    leave out of a public base any property that is not meant for them. Its
+    filters, formulas, sorting and grouping still read every property of the
+    public pages, so which pages are listed, and in what order, can tell a
+    visitor something about a property the view does not show. A visitor sees
+    the first 200 rows of a view. A block in a JSX component of an `.mdx` note
+    whose body is indented as a whole does not load on a public site where only
+    a section of the note is shown (an embed, a canvas file card) and the
+    section cuts the component.
+    Through MCP, `query_base` is refused on public sites and returns at most 500
+    rows per call (100 by default).
 
 ## Artifacts
 

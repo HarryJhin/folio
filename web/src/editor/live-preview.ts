@@ -23,7 +23,7 @@ import { emptyPageHint } from './empty-hint';
 import { currentLanguage, languageChangedEffect } from './i18n-reload';
 import { HtmlBlockWidget } from './html-widget';
 import { MdxBlockWidget } from './mdx-widget';
-import { isMdxPagePath } from '../markdown/mdx';
+import { isMdxPagePath } from '@shared/mdxMarkdown';
 import { linkEditingGuard } from './link-guard';
 import { PagetreeWidget } from './pagetree-widget';
 import { BaseFenceWidget } from './base-widget';

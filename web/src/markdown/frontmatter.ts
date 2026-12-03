@@ -20,7 +20,8 @@
  * no blank line between them — is CommonMark setext-heading-underline
  * syntax, turning that line into a spurious `<h2>`. Stripping it up front
  * (called from every entry point that receives a *whole document* string —
- * splitMermaidFences and headings.ts's extractHeadings) keeps the reading
+ * headings.ts's extractHeadings, and shared/markdownFences.ts's
+ * splitMermaidFences with its own copy of this pattern) keeps the reading
  * view correct regardless of whether a given page has frontmatter at all.
  *
  * Deliberately duplicated from app/frontmatter.ts's own FRONTMATTER_RE

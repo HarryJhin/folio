@@ -4,9 +4,9 @@ import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import type { PageMeta } from '@shared/contracts';
-import { splitMermaidFences } from './mermaidSplit';
+import { splitMermaidFences } from '@shared/markdownFences';
 import { stripFrontmatter } from './frontmatter';
-import { isMdxPagePath, mdxToMarkdown } from './mdx';
+import { isMdxPagePath, mdxToMarkdown } from '@shared/mdxMarkdown';
 import { splitPagetreeDirectives } from './pagetreeSplit';
 import { splitFormDirectives } from './formSplit';
 import { renderMarkdownToHtml } from './pipeline';
@@ -281,7 +281,7 @@ export function Markdown({ markdown, space, pagePath, pageId, shareLinksPageId, 
   // ```mermaid fences already are (splitPagetreeDirectives runs on
   // splitMermaidFences's own output) — both need a real React island instead
   // of the string-based rehype pipeline.
-  // An `.mdx` page is rewritten into plain Markdown first (mdx.ts): ESM lines out, JSX components as labelled boxes.
+  // An `.mdx` page is rewritten into plain Markdown first (shared/mdxMarkdown.ts): ESM lines out, JSX components as labelled boxes.
   const isMdx = isMdxPagePath(pagePath);
   const segments = useMemo(
     () => splitFormDirectives(splitPagetreeDirectives(splitMermaidFences(isMdx ? mdxToMarkdown(stripFrontmatter(markdown)) : markdown))),
@@ -672,12 +672,12 @@ export function Markdown({ markdown, space, pagePath, pageId, shareLinksPageId, 
           </div>
         ) : segment.type === 'base' ? (
           <div className="folio-base-segment" key={index}>
-            {/* A base lists pages and their properties for a signed-in reader; a share guest or a public visitor gets a note. */}
-            {shareToken || publicSite ? (
+            {/* A share guest gets a note. A public visitor gets the view over the public pages, run through the page's own block. */}
+            {shareToken || (publicSite && !pageId) ? (
               <p className="text-sm text-neutral-400 dark:text-neutral-500">{t('base.unavailable')}</p>
             ) : (
               <Suspense fallback={null}>
-                <BaseEmbed source={segment.code} space={space} pageId={pageId} />
+                <BaseEmbed source={segment.code} space={space} pageId={pageId} {...(publicSite ? { run: 'publicBlock' as const, pageHref: publicSite.pageUrl } : {})} />
               </Suspense>
             )}
           </div>

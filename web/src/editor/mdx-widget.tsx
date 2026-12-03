@@ -8,7 +8,7 @@
  * edited as ordinary text. Source mode never folds anything.
  *
  * The JSX preview goes through the same `Markdown` component the Reading view
- * uses (markdown/mdx.ts turns the component into a box), so what the editor shows
+ * uses (shared/mdxMarkdown.ts turns the component into a box), so what the editor shows
  * and what Reading shows cannot drift apart.
  */
 import { MemoryRouter } from 'react-router';

@@ -1419,7 +1419,7 @@ export function buildFolioMcpServer(actor: McpActor, options: { origin?: string;
       },
     },
     async ({ id, view, limit, offset }) => {
-      // A base shows page properties, which a public site does not publish.
+      // Not offered on a public site: a visitor sees a base on the site's pages, where its view decides what is sent.
       if (publicSpaceOf(actor) !== undefined) return errorResult(NOT_ON_PUBLIC_SITE);
       const { entry, error } = await checkPageRole(actor, id, 'viewer');
       if (error || !entry) return errorResult(error ?? 'page not found');

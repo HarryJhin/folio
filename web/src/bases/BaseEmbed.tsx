@@ -3,9 +3,13 @@
  * page shows, run for the reader (POST /api/spaces/:space/base/preview, `this`
  * = the document). Read-only — the block's YAML is edited as text in the
  * editor; the pages' values are edited on a base page or in the pages.
+ *
+ * On a public site the anonymous routes run it instead: the block of the page
+ * `pageId`, or the `.base` page `pageId` itself. They answer BASE_DEFAULT_LIMIT
+ * rows at most, so "Show more" stops there.
  */
 import { useEffect, useState } from 'react';
-import type { BaseQueryResponse } from '@shared/bases/types';
+import { BASE_DEFAULT_LIMIT, type BaseQueryResponse } from '@shared/bases/types';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Database } from 'lucide-react';
 import { api } from '../app/api';
@@ -21,12 +25,21 @@ export interface BaseEmbedProps {
   pageHref?: PageHref;
   /** Links as plain anchors (the live editor's widget lives outside the app's router). */
   plainLinks?: boolean;
+  /** 'publicBlock': the ```base block `source` of the public page `pageId`; 'publicPage': the public `.base` page `pageId` (no `source`). */
+  run?: 'preview' | 'publicBlock' | 'publicPage';
+}
+
+function runView(run: BaseEmbedProps['run'], space: string, source: string, pageId: string | undefined, window: { view?: string; limit: number }) {
+  if (run === 'publicPage' && pageId) return api.publicBasePage(space, pageId, window);
+  if (run === 'publicBlock' && pageId) return api.publicBaseBlock(space, pageId, { source, ...window });
+  return api.previewBase(space, { source, pageId, ...window });
 }
 
 const EMBED_ROWS = 50;
 
-export default function BaseEmbed({ source, space, pageId, pageHref, plainLinks }: BaseEmbedProps) {
+export default function BaseEmbed({ source, space, pageId, pageHref, plainLinks, run = 'preview' }: BaseEmbedProps) {
   const { t } = useTranslation('bases');
+  const maxRows = run === 'preview' ? Infinity : BASE_DEFAULT_LIMIT;
   const [view, setView] = useState<string | undefined>(undefined);
   const [limit, setLimit] = useState(EMBED_ROWS);
   // Plain fetch, not react-query: the live editor mounts this in its own React root, outside the app's providers.
@@ -34,14 +47,14 @@ export default function BaseEmbed({ source, space, pageId, pageHref, plainLinks 
   useEffect(() => {
     let cancelled = false;
     setState((prev) => ({ ...prev, loading: true, failed: false }));
-    api.previewBase(space, { source, pageId, view, limit }).then(
+    runView(run, space, source, pageId, { view, limit }).then(
       (data) => !cancelled && setState({ data, loading: false, failed: false }),
       () => !cancelled && setState((prev) => ({ ...prev, loading: false, failed: true })),
     );
     return () => {
       cancelled = true;
     };
-  }, [space, pageId, source, view, limit]);
+  }, [run, space, pageId, source, view, limit]);
   const query = { isLoading: state.loading && !state.data, isError: state.failed, data: state.data };
   const href: PageHref = pageHref ?? ((id) => `/s/${space}/p/${id}`);
   const data = query.data;
@@ -80,8 +93,8 @@ export default function BaseEmbed({ source, space, pageId, pageHref, plainLinks 
         <>
           {data.unsupportedType && <p className="mb-1 text-xs text-amber-700 dark:text-amber-300">{t('notSupportedType', { type: data.unsupportedType })}</p>}
           <BaseResults response={data} space={space} pageHref={href} compact plainLinks={plainLinks} />
-          {data.rows.length < data.total && (
-            <button type="button" onClick={() => setLimit((l) => l + EMBED_ROWS)} className="mt-2 text-xs text-blue-600 hover:underline dark:text-blue-400">
+          {data.rows.length < data.total && limit < maxRows && (
+            <button type="button" onClick={() => setLimit((l) => Math.min(l + EMBED_ROWS, maxRows))} className="mt-2 text-xs text-blue-600 hover:underline dark:text-blue-400">
               {t('loadMore', { shown: data.rows.length, total: data.total })}
             </button>
           )}

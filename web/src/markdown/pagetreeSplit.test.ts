@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { splitMermaidFences } from './mermaidSplit';
+import { splitMermaidFences } from '@shared/markdownFences';
 import { parsePagetreeDepth, splitPagetreeDirectives } from './pagetreeSplit';
 
 function split(markdown: string) {

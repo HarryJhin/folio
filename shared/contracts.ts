@@ -451,13 +451,18 @@ export interface PublicSiteInfo {
 }
 
 /**
- * Anonymous read routes (all GET, no session, 404 unless the space is public):
+ * Anonymous read routes (no session, 404 unless the space is public):
  *   GET /api/public/spaces/:slug/tree               → { tree: TreeNode[] }  (restricted, .agent, _templates excluded)
  *   GET /api/public/spaces/:slug/pages/:id          → PublicPagePayload       (same PageDoc as GET /api/pages/:id; 404 for restricted/.agent/other space)
  *   GET /api/public/spaces/:slug/resolve?path=      → { id: string }         (relative .md links)
  *   GET /api/public/spaces/:slug/search?q=          → { hits: SearchHit[] }  (this space only)
  *   GET /api/public/spaces/:slug/graph              → GraphResponse          (public pages only; same options as the session route)
  *   GET /api/public/spaces/:slug/pages/:id/export.(md|pdf|docx)?children=0|1 → file; 404 unless allowDownload
+ *   GET /api/public/spaces/:slug/pages/:id/base?view=&offset=&limit= → BaseQueryResponse (a public `.base` page; rows are public pages only)
+ * and one read that takes a body:
+ *   POST /api/public/spaces/:slug/pages/:id/base-block → BaseQueryResponse (body PublicBaseBlockBody: a ```base block the
+ *        public page :id holds in its text or in a canvas text card, `this` = that page; 404 for a block it does not hold). Rows are public pages only,
+ *        cells only the view's columns, and a link to a page outside the public set stays text. At most 200 rows a call.
  * Files: GET /files/:space/<path> for a public space's non-restricted page files and the files they reference.
  * Collab: WS /collab/<pageId> admits an anonymous viewer (read-only) for a public space's non-restricted page (tables render live).
  */

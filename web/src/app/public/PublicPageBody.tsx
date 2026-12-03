@@ -1,5 +1,5 @@
 import { attachmentUrl } from '@shared/attachmentUrls';
-import { useMemo } from 'react';
+import { lazy, Suspense, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { officeFormat, type PageDoc, type PublicSiteInfo } from '@shared/contracts';
 import { Markdown } from '../../markdown';
@@ -14,6 +14,8 @@ import { CanvasPane } from '../../canvas';
 import { ArtifactView } from '../../artifact/ArtifactView';
 import { publicFileUrl, publicHomeUrl, publicPageUrl } from './publicSite';
 import '../i18n/register';
+
+const BaseEmbed = lazy(() => import('../../bases/BaseEmbed'));
 
 /**
  * What <Markdown> needs to render a page of this site. Memoized on the site's identity: Markdown
@@ -50,6 +52,7 @@ export interface PublicPageBodyProps {
  *   form   the form, with sending disabled (that needs a session or a share link)
  *   pdf / office  the file itself from `/files/<space>/<path>`
  *   canvas the Obsidian canvas, read-only; file cards open the site's own pages (only public ones resolve)
+ *   base   the base's view over the public pages (GET /api/public/spaces/:slug/pages/:id/base)
  */
 export function PublicPageBody({ site, page }: PublicPageBodyProps) {
   const { t } = useTranslation('app');
@@ -87,8 +90,14 @@ export function PublicPageBody({ site, page }: PublicPageBodyProps) {
   }
 
   if (page.kind === 'base') {
-    // A base shows page properties, which a public site does not publish.
-    return <div className="p-8 text-sm text-neutral-500 dark:text-neutral-400">{page.title}</div>;
+    return (
+      <div className="mx-auto w-full max-w-5xl px-6 py-8">
+        <h1 className="mb-4 text-2xl font-semibold text-neutral-900 dark:text-neutral-100">{page.title}</h1>
+        <Suspense fallback={null}>
+          <BaseEmbed source="" space={page.space} pageId={page.id} run="publicPage" pageHref={markdownSite.pageUrl} />
+        </Suspense>
+      </div>
+    );
   }
 
   if (page.kind === 'canvas' && page.canvas) {

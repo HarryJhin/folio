@@ -614,6 +614,21 @@ PostgreSQL, not in Git.
   MCP code; `publicMayReadFile` decides files (a file is public only if a
   public page uses it). A restriction is inherited, so the children of a
   locked page are not public either.
+- **Bases.** `answerPublicBase` in `server/bases/routes.ts` runs a base as
+  the public viewer (`{ kind: 'public' }` in `accessSql.ts`): rows, link
+  resolution, backlinks and `this` all come from the public set, every row
+  has `canEdit: false`, and a call returns at most `BASE_DEFAULT_LIMIT` rows.
+  A `.base` page is `GET .../pages/:id/base`; a ```base block is `POST
+  .../pages/:id/base-block`, answered only when `baseFenceSources` finds that
+  block in the page's text (a document's, or each text card's of a canvas).
+  That function and `splitMermaidFences` live in `shared/markdownFences.ts`,
+  and `mdxToMarkdown` in `shared/mdxMarkdown.ts`, so the reading view and the
+  server split a document the same way, an `.mdx` page included. A section of
+  an `.mdx` note (an embed, a canvas file card) is rewritten after it is cut,
+  so a block in a JSX component whose body is indented as a whole, and which
+  the cut splits, does not match: that block shows "Could not load the base". `BaseEmbed`
+  takes `run: 'publicBlock' | 'publicPage'` on a site, gets no editing, and
+  stops "Show more" at `BASE_DEFAULT_LIMIT`; a share link still shows a note.
 - **Settings.** `GET|PUT /api/spaces/:space/public-settings` (cookie session
   only; space or instance administrator; audited as `space.public_settings`
   and `space.visibility`; refused for demo accounts). Changing visibility
@@ -1103,7 +1118,9 @@ Each of these was a real defect. They are here so that nobody pays twice.
   tried live from claude.ai or ChatGPT.
 - Public sites: Folio generates no `robots.txt` or sitemap and does not mark
   the pages `noindex`. Only downloads and Ask Folio AI are rate limited; public
-  search and the other read routes have no per-address limit. The limits and the
+  search and the other read routes have no per-address limit, the base routes
+  included (each call runs the base within `BASE_SCAN_CAP` and the evaluation
+  budget). The limits and the
   host cache are in process memory, so several processes behind one address
   need a shared (Redis-backed) limiter and a way to invalidate the cache.
   "Sign in" on a site leads to the main host. The `.agent` rules of a space

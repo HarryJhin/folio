@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import i18next from 'i18next';
-import { isMdxPagePath, mdxToMarkdown } from './mdx';
+import { isMdxPagePath, mdxToMarkdown } from '@shared/mdxMarkdown';
 import { stripFrontmatter } from './frontmatter';
 import { renderMarkdownToHtml } from './pipeline';
 import './i18n/register';

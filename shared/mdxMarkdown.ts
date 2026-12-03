@@ -1,4 +1,4 @@
-import { MDX_COMMENT_LINE_RE, mdxTagAttributes, scanMdxBlocks, type MdxBlock } from '@shared/mdx';
+import { MDX_COMMENT_LINE_RE, mdxTagAttributes, scanMdxBlocks, type MdxBlock } from './mdx.js';
 
 /**
  * MDX for the Reading view and for the editor's component blocks.
