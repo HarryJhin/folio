@@ -12,6 +12,10 @@
  *    ghost node stays only while a page that is shown links to it.
  *  - Groups = colour by query: the custom groups first (first match wins),
  *    then the preset (by kind, by top folder, by tag), else the neutral colour.
+ *    A page that stands for a folder by its name (`plans.md` for `plans/`, the
+ *    page tree's rule) belongs to that folder: it takes its colour and `in:`
+ *    finds it. The preset colours are dealt from all the pages, before the
+ *    search, so a filtered group keeps its colour.
  *  - Size: by degree (distinct neighbours among what is shown) or fixed.
  *  - Tree structure (`showTree`, on by default): the server's parent → child
  *    edges (`kind: 'tree'`) are drawn, dashed and thinner, so a hierarchical
@@ -22,7 +26,7 @@
  */
 import type { GraphEdge, GraphNode, GraphNodeKind, GraphResponse } from '@shared/contracts';
 import { parseSearchQuery } from '@shared/searchQuery';
-import { folderDisplay, folderTitleMap } from '@shared/folderTitles';
+import { folderDisplay, folderPages, folderTitleMap } from '@shared/folderTitles';
 
 export type ColorBy = 'none' | 'kind' | 'folder' | 'tag';
 
@@ -119,8 +123,11 @@ export function sanitizeSettings(raw: unknown): GraphSettings {
 const PAGE_KINDS = new Set<GraphNodeKind>(['doc', 'board', 'folder', 'table', 'pdf', 'office', 'form', 'canvas', 'base', 'artifact']);
 export const isPageNode = (n: Pick<GraphNode, 'kind'>): boolean => PAGE_KINDS.has(n.kind);
 
-/** A node matcher for a search-grammar query, or null when the query asks for nothing. */
-export function compileQuery(q: string): ((n: GraphNode) => boolean) | null {
+/**
+ * A node matcher for a search-grammar query, or null when the query asks for nothing. `folderOf` names the folder a
+ * page stands for, if any: `in:` finds that page together with the folder's contents.
+ */
+export function compileQuery(q: string, folderOf?: (n: GraphNode) => string | undefined): ((n: GraphNode) => boolean) | null {
   const ast = parseSearchQuery(q);
   const words = [...ast.words, ...ast.phrases].map((w) => w.toLowerCase());
   const excluded = ast.excluded.map((w) => w.toLowerCase());
@@ -136,7 +143,10 @@ export function compileQuery(q: string): ((n: GraphNode) => boolean) | null {
     if (ast.kinds.length && !(ast.kinds as string[]).includes(n.kind)) return false;
     // `status:draft,todo`: the `todo` half is front matter the graph does not have, so the operator cannot exclude anything.
     if (ast.statuses.length && !ast.statusValues?.length && !(n.status && ast.statuses.includes(n.status))) return false;
-    if (ast.pathPrefixes.length && !ast.pathPrefixes.some((p) => (n.path ?? '').startsWith(p))) return false;
+    if (ast.pathPrefixes.length) {
+      const own = folderOf?.(n);
+      if (!ast.pathPrefixes.some((p) => (n.path ?? '').startsWith(p) || (own !== undefined && `${own}/`.startsWith(p)))) return false;
+    }
     return true;
   };
 }
@@ -180,6 +190,8 @@ export interface ViewNode {
   isCenter: boolean;
   /** Set on a page of another space: its slug (where a click goes). */
   space?: string;
+  /** The legend entry this node is counted in (LegendEntry.key). */
+  group?: string;
 }
 
 export interface ViewLink {
@@ -191,6 +203,8 @@ export interface ViewLink {
 }
 
 export interface LegendEntry {
+  /** Stable id of the entry, matched by ViewNode.group. */
+  key: string;
   label: string;
   color: string;
   count: number;
@@ -204,10 +218,9 @@ export interface GraphView {
   legend: LegendEntry[];
 }
 
-function topFolder(n: GraphNode): string {
-  const p = n.path ?? '';
-  const i = p.indexOf('/');
-  return i === -1 ? '' : p.slice(0, i);
+function topFolder(path: string): string {
+  const i = path.indexOf('/');
+  return i === -1 ? '' : path.slice(0, i);
 }
 
 /** The `max` most frequent values, most frequent first (ties by name). */
@@ -243,7 +256,16 @@ export function nodeLabel(n: Pick<GraphNode, 'title' | 'space' | 'spaceName'>): 
  * `centerId` (the local graph) is always kept, whatever the filters say.
  */
 export function buildGraphView(data: Pick<GraphResponse, 'nodes' | 'edges'>, settings: GraphSettings, centerId?: string, labels: LegendLabels = DEFAULT_LABELS): GraphView {
-  const match = compileQuery(settings.search);
+  // Pages of other spaces have their own colour and their own folders: the presets and folder pages describe this space.
+  const ownPages = data.nodes.filter((n) => isPageNode(n) && !n.space);
+  const standsFor = folderPages(ownPages.flatMap((n) => (n.path ? [n.path] : [])));
+  const folderOf = (n: GraphNode) => (isPageNode(n) && !n.space && n.path ? standsFor.get(n.path) : undefined);
+  /** The top folder a page of this space belongs to ('' = the root): a root page standing for a folder belongs to it. */
+  const folderGroup = (n: GraphNode) => {
+    const top = topFolder(n.path ?? '');
+    return top === '' ? (folderOf(n) ?? '') : top;
+  };
+  const match = compileQuery(settings.search, folderOf);
   const kindAllowed = (n: GraphNode) =>
     (n.kind !== 'tag' || settings.showTags) && (n.kind !== 'file' || settings.showFiles) && (n.kind !== 'unresolved' || settings.showUnresolved);
 
@@ -284,20 +306,18 @@ export function buildGraphView(data: Pick<GraphResponse, 'nodes' | 'edges'>, set
   }
 
   // 3. Colours: custom groups, then the preset.
-  const groups = settings.groups.map((g) => ({ ...g, match: compileQuery(g.query) })).filter((g) => g.match !== null);
+  const groups = settings.groups.map((g) => ({ ...g, match: compileQuery(g.query, folderOf) })).filter((g) => g.match !== null);
   const legend: LegendEntry[] = [];
   const presetColor = new Map<string, string>();
   let presetOf: (n: GraphNode) => string | undefined = () => undefined;
-  // Pages of other spaces have their own colour: the presets describe this space.
-  const pages = nodes.filter((n) => isPageNode(n) && !n.space);
   if (settings.colorBy === 'kind') {
     presetOf = (n) => n.kind;
     for (const k of topValues(nodes.map((n) => n.kind), 12)) presetColor.set(k, KIND_COLORS[k as GraphNodeKind] ?? NEUTRAL);
   } else if (settings.colorBy === 'folder') {
-    presetOf = (n) => (isPageNode(n) && !n.space ? topFolder(n) : undefined);
-    topValues(pages.map(topFolder), PALETTE.length).forEach((f, i) => presetColor.set(f, PALETTE[i]));
+    presetOf = (n) => (isPageNode(n) && !n.space ? folderGroup(n) : undefined);
+    topValues(ownPages.map(folderGroup), PALETTE.length).forEach((f, i) => presetColor.set(f, PALETTE[i]));
   } else if (settings.colorBy === 'tag') {
-    const top = topValues(pages.flatMap((n) => n.tags ?? []), PALETTE.length);
+    const top = topValues(ownPages.flatMap((n) => n.tags ?? []), PALETTE.length);
     top.forEach((t, i) => presetColor.set(t, PALETTE[i]));
     presetOf = (n) => {
       if (n.kind === 'tag') return n.id.slice(4);
@@ -307,54 +327,59 @@ export function buildGraphView(data: Pick<GraphResponse, 'nodes' | 'edges'>, set
   const counts = new Map<string, number>();
   const groupCounts = groups.map(() => 0);
   let otherSpaceCount = 0;
-  const colorOf = (n: GraphNode): string => {
+  const groupKey = (i: number) => `group:${i}`;
+  const presetKey = (key: string) => `${settings.colorBy}:${key}`;
+  const OTHER_SPACE_KEY = 'other-space';
+  const colorOf = (n: GraphNode): { color: string; group?: string } => {
     for (let i = 0; i < groups.length; i++) {
       if (groups[i].match!(n)) {
         groupCounts[i]++;
-        return groups[i].color;
+        return { color: groups[i].color, group: groupKey(i) };
       }
     }
     if (n.space) {
       otherSpaceCount++;
-      return OTHER_SPACE_COLOR;
+      return { color: OTHER_SPACE_COLOR, group: OTHER_SPACE_KEY };
     }
     const key = presetOf(n);
     if (key !== undefined && presetColor.has(key)) {
       counts.set(key, (counts.get(key) ?? 0) + 1);
-      return presetColor.get(key)!;
+      return { color: presetColor.get(key)!, group: presetKey(key) };
     }
     // Tags, files and ghosts keep their own colour unless a group took them.
-    return isPageNode(n) ? NEUTRAL : KIND_COLORS[n.kind];
+    return { color: isPageNode(n) ? NEUTRAL : KIND_COLORS[n.kind] };
   };
 
   const viewNodes: ViewNode[] = nodes.map((n) => {
     const d = degree.get(n.id)?.size ?? 0;
+    const { color, group } = colorOf(n);
     return {
       id: n.id,
       title: nodeLabel(n),
       kind: n.kind,
       path: n.path,
-      color: colorOf(n),
+      color,
       radius: nodeRadius(d, settings, n.kind),
       degree: d,
       isCenter: n.id === centerId,
       ...(n.space ? { space: n.space } : {}),
+      ...(group ? { group } : {}),
     };
   });
 
-  const folderTitles = settings.colorBy === 'folder' ? folderTitleMap(data.nodes.filter((n) => isPageNode(n) && !n.space && n.path).map((n) => ({ path: n.path!, title: n.title }))) : new Map<string, string>();
-  groups.forEach((g, i) => legend.push({ label: g.query, color: g.color, count: groupCounts[i], query: g.query }));
+  const folderTitles = settings.colorBy === 'folder' ? folderTitleMap(ownPages.flatMap((n) => (n.path ? [{ path: n.path, title: n.title }] : []))) : new Map<string, string>();
+  groups.forEach((g, i) => legend.push({ key: groupKey(i), label: g.query, color: g.color, count: groupCounts[i], query: g.query }));
   for (const [key, color] of presetColor) {
     const count = counts.get(key) ?? 0;
     if (count === 0) continue;
-    if (settings.colorBy === 'kind') legend.push({ label: labels.kind(key as GraphNodeKind), color, count, query: isPageNode({ kind: key as GraphNodeKind }) ? `kind:${key}` : undefined });
+    const entryKey = presetKey(key);
+    if (settings.colorBy === 'kind') legend.push({ key: entryKey, label: labels.kind(key as GraphNodeKind), color, count, query: isPageNode({ kind: key as GraphNodeKind }) ? `kind:${key}` : undefined });
     else if (settings.colorBy === 'folder') {
       // A folder is usually a page with a title: the legend shows it, the slug stays in the query.
-      legend.push({ label: key === '' ? labels.rootFolder : (folderTitles.has(key) ? folderDisplay(key, folderTitles)! : `${key}/`), color, count, query: key === '' ? undefined : `in:"${key}/"` });
-    } 
-    else legend.push({ label: `#${key}`, color, count, query: `tag:${key}` });
+      legend.push({ key: entryKey, label: key === '' ? labels.rootFolder : (folderTitles.has(key) ? folderDisplay(key, folderTitles)! : `${key}/`), color, count, query: key === '' ? undefined : `in:"${key}/"` });
+    } else legend.push({ key: entryKey, label: `#${key}`, color, count, query: `tag:${key}` });
   }
-  if (otherSpaceCount > 0) legend.push({ label: labels.otherSpace ?? DEFAULT_LABELS.otherSpace!, color: OTHER_SPACE_COLOR, count: otherSpaceCount });
+  if (otherSpaceCount > 0) legend.push({ key: OTHER_SPACE_KEY, label: labels.otherSpace ?? DEFAULT_LABELS.otherSpace!, color: OTHER_SPACE_COLOR, count: otherSpaceCount });
 
   return { nodes: viewNodes, links: edges.map((e) => ({ source: e.source, target: e.target, count: e.count, ...(e.kind === 'tree' ? { tree: true } : {}) })), legend };
 }

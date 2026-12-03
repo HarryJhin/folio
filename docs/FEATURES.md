@@ -702,8 +702,10 @@ it exactly as they read a space with `instance` visibility.
 - **Graph.** With `"landing": "graph"` in `.folio/site.json` the site root
   opens the graph of the public pages, the links between them and the page
   tree, and the left column's first row reads "Graph". A node opens its page
-  on the site. The home page is then an ordinary page with its own canonical
-  address. Without it the root opens the home page, as before. The key is
+  on the site. The graph moves and labels its nodes as the app's graph does,
+  and its legend filters by group the same way, without saving the choice.
+  The home page is then an ordinary page with its own canonical address.
+  Without it the root opens the home page, as before. The key is
   edited in the file; a save from Site & PDF settings keeps it.
 - **Layout and scheme.** `"sidebar": false` in `.folio/site.json` leaves out
   the left column - the logo, the page tree, the home or graph row, "Sign in"
@@ -839,9 +841,23 @@ it exactly as they read a space with `instance` visibility.
   at the top of a document's right-hand panel (next to Outline and Notes) shows
   the page and its neighbours 1 to 3 links away, following links out of it, into
   it or both, with a button to open it full size. Hover highlights a node and
-  its neighbours, click opens the page (a tag node opens the search `tag:x`),
-  nodes can be dragged, the wheel or a pinch zooms, and on a touch screen the
-  first tap selects a node (a card with Open and Neighbours). A compact settings
+  its neighbours, and the highlight fades in and out; click opens the page (a
+  tag node opens the search `tag:x`), nodes can be dragged and go back into the
+  layout when released, the wheel or a pinch zooms, and on a touch screen the
+  first tap selects a node (a card with Open and Neighbours). Fit and the zoom
+  buttons move the view smoothly, and when the graph first appears it fades in
+  after its layout has run for a moment. On a graph of more than 40 nodes the
+  overview names the most linked nodes; the other names appear as you zoom in,
+  placed where they do not cover each other, and when you point the mouse at a
+  node whose name is cut short a tooltip shows the name in full. The colour
+  legend at the bottom left brings a group forward when you point at it and
+  shows only that group when you click it; a click again shows everything. The
+  entries Space root and Other spaces do neither, and with colours by page kind
+  neither do Tags, Attachments and Unresolved. A page that the page tree shows
+  as a folder's page (`plans.md` next to `plans/`) is found by the filter
+  `in:"plans/"` with the folder's pages, and when colours follow the top folder
+  (the default) it has that folder's colour. With reduced motion the graph
+  itself changes without animation. A compact settings
   panel, remembered per space, has filters in the search grammar (words,
   `tag:`, `kind:`, `status:`, `in:`) with toggles for Tags, Attachments,
   Unresolved links and Orphans; colour groups (by top folder, page kind, tag or

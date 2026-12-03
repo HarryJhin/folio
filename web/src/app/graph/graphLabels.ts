@@ -1,16 +1,19 @@
 /**
- * Which node labels the graph draws (pure, tested in graphLabels.test.ts). Like Obsidian, text fades in with the
- * zoom instead of all of it being drawn at once:
+ * Which node labels the graph draws, and where (pure, tested in graphLabels.test.ts). Text comes in with the zoom
+ * instead of all of it being drawn at once, and a label is either there or not: none is left half transparent on a
+ * still screen.
  *
- *  - The focus (hovered / selected node) and the centre of a local graph are ALWAYS labelled; the focus's
- *    neighbours come right after them, at full strength, at any zoom (but, like any label, not over another).
- *  - A small graph (up to SMALL_GRAPH nodes): every label, fading in at `labelZoom` ("Text fade threshold").
- *  - A big one: at a low zoom only the top hubs (highest degree, MIN_HUBS..MAX_HUBS of them) are labelled; the
- *    rest come in by degree as the zoom approaches the reveal zoom (to the 5th power: slowly at first), all of
- *    them from it. The reveal zoom is `labelZoom`, or twice the zoom that fits the whole graph when that is
- *    more — so the fitted overview of a big graph is hubs only, whatever the window size.
- *  - Whatever the zoom, nodes are visited in degree order and a label whose box overlaps one already placed is
- *    skipped, so the text never piles up into an unreadable mass.
+ *  - The focus (hovered / selected node) and the centre of a local graph are ALWAYS labelled, unless a tooltip shows
+ *    the focus's title instead; the focus's neighbours follow at any zoom, at the strength of the hover highlight.
+ *  - A small graph (up to SMALL_GRAPH nodes): every label from just under `labelZoom` ("Text fade threshold").
+ *  - A big one: the hubs (more than HUB_OVER_MEDIAN times the links of the median node, at most MAX_HUBS of those in
+ *    view) at any zoom; every other label from REVEAL_AT of the reveal zoom, which is `labelZoom` or twice the zoom
+ *    that fits the whole graph when that is more. So the fitted overview of a big graph is its hubs, whatever the
+ *    window size.
+ *  - Labels are placed by degree, ties nearest the centre of the canvas first. A label tries eight spots around its
+ *    node (below, above, right, left, then the diagonals) and takes the first that stays on the canvas and clear of
+ *    the labels already placed and of every node; a label with no clear spot is skipped. A hub, rather than lose its
+ *    label, takes the spot clear of other labels that covers the fewest nodes.
  */
 
 export interface LabelCandidate {
@@ -27,13 +30,15 @@ export interface LabelCandidate {
 export interface PlannedLabel {
   id: string;
   text: string;
-  sx: number;
-  /** Top of the text box, screen px. */
-  top: number;
+  /** Anchor of the text on screen, CSS px: `y` is the top of the text, `x` its left, centre or right per `align`. */
+  x: number;
+  y: number;
+  align: 'left' | 'center' | 'right';
   alpha: number;
-  /** The focus, a neighbour of it, or the centre: drawn at full strength whatever the zoom. */
-  important: boolean;
 }
+
+/** A screen box, CSS px: [left, top, right, bottom]. */
+export type Box = readonly [number, number, number, number];
 
 export interface LabelPlanInput {
   /** Nodes in view, in any order. */
@@ -44,108 +49,175 @@ export interface LabelPlanInput {
   labelZoom: number;
   /** The zoom that fits the whole graph in view (0 when unknown). */
   fitK?: number;
-  /** Canvas size, px² (a phone shows fewer hubs). */
-  area?: number;
+  /** Canvas size, CSS px: a label stays inside it. */
+  width: number;
+  height: number;
+  /** The median degree of the graph's nodes: a hub has more than HUB_OVER_MEDIAN times that many links. */
+  medianDegree: number;
   /** The hovered / selected node, or null. */
   focusId?: string | null;
-  /** Its neighbourhood (itself included), or null. */
-  hot: ReadonlySet<string> | null;
+  /** 0..1: how much a node is part of the hovered neighbourhood (its label is drawn at that strength). */
+  heat?: (id: string) => number;
+  /** 0..1: how much a label outside the focus steps back (1 when nothing is in focus). */
+  dim?: (id: string) => number;
+  /** Eases a zoom label's 0/1 step over time; returns the target as it is by default. */
+  ease?: (id: string, target: number) => number;
+  /** A tooltip showing a node's full title: that node's label is left out and the tooltip's box kept clear. */
+  tooltip?: { id: string; box: Box } | null;
+  /** A node whose label is left out (one a tooltip stood for a moment ago, while its highlight fades). */
+  skipId?: string | null;
   /** Text width on screen, px. */
   measure: (text: string) => number;
   fontPx: number;
-  /** Most labels besides the important ones. */
+  /** Most labels besides the focus, its neighbours and the centre. */
   maxLabels: number;
 }
 
-/** Up to this many nodes every label fades in at `labelZoom`; above it the hubs lead. */
+/** Up to this many nodes every label comes in at `labelZoom`; above it the hubs lead. */
 export const SMALL_GRAPH = 40;
-export const MIN_HUBS = 10;
 export const MAX_HUBS = 15;
+/** A hub has more than this many times the links of the median node. */
+export const HUB_OVER_MEDIAN = 2;
+/** The share of the reveal zoom from which a big graph shows every label. */
+export const REVEAL_AT = 0.85;
 
-const FADE_BAND = 0.35;
+/** A small graph's labels come in this far under the threshold. */
+const SMALL_GRAPH_LEAD = 0.175;
 const PAD = 3;
 const CELL = 64;
-
-/** A canvas of this many px² (about a desktop window) has room for the full count of hubs; a phone gets fewer. */
-const FULL_AREA = 600_000;
-
-/** How many hubs a graph of `total` nodes shows at a low zoom, on a canvas of `area` px² (unknown = full size). */
-export function hubCount(total: number, area = FULL_AREA): number {
-  const base = Math.min(MAX_HUBS, Math.max(MIN_HUBS, Math.round(total * 0.12)));
-  return Math.max(3, Math.round(base * Math.max(0.25, Math.min(1, area / FULL_AREA))));
-}
-
-/** Label strength of the node at `rank` (0 = the biggest hub among those in view) — 0..1, ignoring collisions. */
-export function labelStrength(rank: number, inView: number, total: number, k: number, labelZoom: number, fitK = 0, area = FULL_AREA): number {
-  if (total <= SMALL_GRAPH) return Math.max(0, Math.min(1, (k - labelZoom) / FADE_BAND + 1));
-  const hubs = hubCount(total, area);
-  const t = Math.max(0, Math.min(1, k / Math.max(labelZoom, 2 * fitK)));
-  const budget = hubs + Math.max(0, inView - hubs) * t ** 5;
-  return Math.max(0, Math.min(1, budget - rank));
-}
+const EDGE = 2;
 
 class BoxGrid {
-  private cells = new Map<number, Array<[number, number, number, number]>>();
+  private cells = new Map<number, Box[]>();
   private key(cx: number, cy: number): number {
     return cx * 100003 + cy;
   }
-  overlaps(x0: number, y0: number, x1: number, y1: number): boolean {
-    for (let cx = Math.floor(x0 / CELL); cx <= Math.floor(x1 / CELL); cx++) {
-      for (let cy = Math.floor(y0 / CELL); cy <= Math.floor(y1 / CELL); cy++) {
+  private *touching(b: Box): Generator<Box> {
+    for (let cx = Math.floor(b[0] / CELL); cx <= Math.floor(b[2] / CELL); cx++) {
+      for (let cy = Math.floor(b[1] / CELL); cy <= Math.floor(b[3] / CELL); cy++) {
         const list = this.cells.get(this.key(cx, cy));
-        if (!list) continue;
-        for (const b of list) if (x0 < b[2] && x1 > b[0] && y0 < b[3] && y1 > b[1]) return true;
+        if (list) for (const o of list) if (b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]) yield o;
       }
     }
-    return false;
   }
-  add(x0: number, y0: number, x1: number, y1: number): void {
-    const box: [number, number, number, number] = [x0, y0, x1, y1];
-    for (let cx = Math.floor(x0 / CELL); cx <= Math.floor(x1 / CELL); cx++) {
-      for (let cy = Math.floor(y0 / CELL); cy <= Math.floor(y1 / CELL); cy++) {
+  overlaps(b: Box): boolean {
+    return !this.touching(b).next().done;
+  }
+  /** How many boxes overlap `b` (a box spanning several cells counted once). */
+  count(b: Box): number {
+    return new Set(this.touching(b)).size;
+  }
+  add(b: Box): void {
+    for (let cx = Math.floor(b[0] / CELL); cx <= Math.floor(b[2] / CELL); cx++) {
+      for (let cy = Math.floor(b[1] / CELL); cy <= Math.floor(b[3] / CELL); cy++) {
         const key = this.key(cx, cy);
         const list = this.cells.get(key);
-        if (list) list.push(box);
-        else this.cells.set(key, [box]);
+        if (list) list.push(b);
+        else this.cells.set(key, [b]);
       }
     }
   }
 }
 
-/** The labels to draw, in drawing order (the important ones first, then by degree). */
-export function planLabels(input: LabelPlanInput): PlannedLabel[] {
-  const { candidates, total, k, labelZoom, fitK = 0, area = FULL_AREA, focusId = null, hot, measure, fontPx, maxLabels } = input;
-  const isForced = (c: LabelCandidate) => c.isCenter || c.id === focusId;
-  const isImportant = (c: LabelCandidate) => isForced(c) || !!hot?.has(c.id);
-  const byDegree = (a: LabelCandidate, b: LabelCandidate) => b.degree - a.degree || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-  const important = candidates.filter(isImportant).sort(byDegree);
-  const others = candidates.filter((c) => !isImportant(c)).sort(byDegree);
+interface Spot {
+  x: number;
+  y: number;
+  align: PlannedLabel['align'];
+  box: Box;
+}
 
-  const grid = new BoxGrid();
+/** The eight places a label may take around its node, in order of preference. */
+function spotsAround(c: LabelCandidate, w: number, fontPx: number): Spot[] {
+  const r = c.radiusPx;
+  const below = c.sy + r + 2;
+  const above = c.sy - r - 2 - fontPx;
+  const middle = c.sy - fontPx / 2;
+  const d = r + 2;
+  const centred = (y: number): Spot => ({ x: c.sx, y, align: 'center', box: [c.sx - w / 2 - PAD, y - 1, c.sx + w / 2 + PAD, y + fontPx + 1] });
+  const leftAligned = (x: number, y: number): Spot => ({ x, y, align: 'left', box: [x - PAD, y - 1, x + w + PAD, y + fontPx + 1] });
+  const rightAligned = (x: number, y: number): Spot => ({ x, y, align: 'right', box: [x - w - PAD, y - 1, x + PAD, y + fontPx + 1] });
+  return [
+    centred(below),
+    centred(above),
+    leftAligned(c.sx + r + 4, middle),
+    rightAligned(c.sx - r - 4, middle),
+    leftAligned(c.sx + d, c.sy + d),
+    rightAligned(c.sx - d, c.sy + d),
+    leftAligned(c.sx + d, c.sy - d - fontPx),
+    rightAligned(c.sx - d, c.sy - d - fontPx),
+  ];
+}
+
+/** Whether the zoom shows the label of a node that is no hub: 0 or 1. */
+export function zoomShows(total: number, k: number, labelZoom: number, fitK = 0): 0 | 1 {
+  const from = total <= SMALL_GRAPH ? labelZoom - SMALL_GRAPH_LEAD : REVEAL_AT * Math.max(labelZoom, 2 * fitK);
+  return k >= from ? 1 : 0;
+}
+
+/** The labels to draw, in drawing order. */
+export function planLabels(input: LabelPlanInput): PlannedLabel[] {
+  const { candidates, total, k, labelZoom, fitK = 0, width, height, medianDegree, focusId = null, tooltip = null, skipId = null, measure, fontPx, maxLabels } = input;
+  const heat = input.heat ?? (() => 0);
+  const dim = input.dim ?? (() => 1);
+  const ease = input.ease ?? ((_id: string, target: number) => target);
+
+  const labels = new BoxGrid();
+  if (tooltip) labels.add(tooltip.box);
+  const nodes = new BoxGrid();
+  for (const c of candidates) nodes.add([c.sx - c.radiusPx, c.sy - c.radiusPx, c.sx + c.radiusPx, c.sy + c.radiusPx]);
+  const onCanvas = (b: Box) => b[0] >= EDGE && b[2] <= width - EDGE && b[1] >= EDGE && b[3] <= height - EDGE;
+
   const out: PlannedLabel[] = [];
-  const place = (c: LabelCandidate, alpha: number, important: boolean, force: boolean): boolean => {
-    const w = measure(c.text);
-    const top = c.sy + c.radiusPx + 2;
-    const x0 = c.sx - w / 2 - PAD;
-    const x1 = c.sx + w / 2 + PAD;
-    const y0 = top - 1;
-    const y1 = top + fontPx + 1;
-    if (!force && grid.overlaps(x0, y0, x1, y1)) return false;
-    grid.add(x0, y0, x1, y1);
-    out.push({ id: c.id, text: c.text, sx: c.sx, top, alpha, important });
+  const commit = (c: LabelCandidate, s: Spot, alpha: number) => {
+    labels.add(s.box);
+    out.push({ id: c.id, text: c.text, x: s.x, y: s.y, align: s.align, alpha });
     return true;
   };
+  const place = (c: LabelCandidate, alpha: number, rule: 'force' | 'hub' | 'normal'): boolean => {
+    const spots = spotsAround(c, measure(c.text), fontPx);
+    for (const s of spots) if (onCanvas(s.box) && !labels.overlaps(s.box) && !nodes.overlaps(s.box)) return commit(c, s, alpha);
+    if (rule === 'force') return commit(c, spots[0], alpha);
+    if (rule === 'hub') {
+      const open = spots.filter((s) => onCanvas(s.box) && !labels.overlaps(s.box));
+      if (open.length) return commit(c, open.reduce((best, s) => (nodes.count(s.box) < nodes.count(best.box) ? s : best)), alpha);
+    }
+    return false;
+  };
 
-  // The focus and the centre first (never skipped), then its neighbours, then the rest by degree.
-  for (const c of important) if (isForced(c)) place(c, 1, true, true);
-  for (const c of important) if (!isForced(c)) place(c, 1, true, false);
-  // While something is in focus the other labels step back.
-  const dim = hot ? 0.25 : 1;
+  const fromCentre = (c: LabelCandidate) => Math.hypot(c.sx - width / 2, c.sy - height / 2);
+  const ordered = [...candidates].sort((a, b) => b.degree - a.degree || fromCentre(a) - fromCentre(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const tooltipId = tooltip?.id ?? null;
+
+  // The centre and the focus first, never skipped (the focus gives way to a tooltip showing its title).
+  for (const c of ordered) if (c.isCenter && c.id !== tooltipId) place(c, 1, 'force');
+  for (const c of ordered) if (c.id === focusId && !c.isCenter && c.id !== tooltipId) place(c, 1, 'force');
+  const done = (c: LabelCandidate) => c.isCenter || c.id === focusId || c.id === tooltipId || c.id === skipId;
+
+  // Every other node: a hub, or a label the zoom shows (eased, so a step in the zoom fades it in or out).
+  const strength = new Map<string, number>();
+  const hubs = new Set<string>();
+  for (const c of ordered) {
+    if (done(c)) continue;
+    if (total > SMALL_GRAPH && c.degree > HUB_OVER_MEDIAN * medianDegree && hubs.size < MAX_HUBS) {
+      hubs.add(c.id);
+      strength.set(c.id, 1);
+    } else strength.set(c.id, ease(c.id, zoomShows(total, k, labelZoom, fitK)));
+  }
+
+  // The focus's neighbours next, at any zoom; then the rest.
+  const rest: LabelCandidate[] = [];
+  for (const c of ordered) {
+    if (done(c)) continue;
+    const h = heat(c.id);
+    if (h > 0.01) place(c, Math.max(h, (strength.get(c.id) ?? 0) * dim(c.id)), 'normal');
+    else rest.push(c);
+  }
   let drawn = 0;
-  for (let rank = 0; rank < others.length && drawn < maxLabels; rank++) {
-    const strength = labelStrength(rank, others.length, total, k, labelZoom, fitK, area);
-    if (strength <= 0.02) break; // ranks only get weaker from here
-    if (place(others[rank], strength * dim, false, false)) drawn++;
+  for (const c of rest) {
+    if (drawn >= maxLabels) break;
+    const s = strength.get(c.id) ?? 0;
+    if (s <= 0.02) continue;
+    if (place(c, s * dim(c.id), hubs.has(c.id) ? 'hub' : 'normal')) drawn++;
   }
   return out;
 }

@@ -210,3 +210,51 @@ describe('graphModel: the legend names folders by their page titles', () => {
     expect(v.legend.find((l) => l.query === 'in:"nopage/"')?.label).toBe('nopage/');
   });
 });
+
+describe('graphModel: a page that stands for a folder', () => {
+  const data: Pick<GraphResponse, 'nodes' | 'edges'> = {
+    nodes: [
+      page('home', 'index.md', { title: 'Home' }),
+      page('guides', 'guides.md', { title: 'Guides' }),
+      page('g1', 'guides/one.md'),
+      page('g2', 'guides/two.md'),
+      page('recipes', 'recipes.md', { title: 'Recipes' }),
+      page('r1', 'recipes/soup.md'),
+      page('r2', 'recipes/bread.md'),
+      page('r3', 'recipes/salad.md'),
+    ],
+    edges: [
+      { source: 'home', target: 'guides', count: 1 },
+      { source: 'home', target: 'recipes', count: 1 },
+      { source: 'guides', target: 'g1', count: 1 },
+      { source: 'recipes', target: 'r1', count: 1 },
+    ],
+  };
+  const folderView = (search = '') => buildGraphView(data, { ...DEFAULT_GRAPH_SETTINGS, colorBy: 'folder', search });
+  const node = (v: ReturnType<typeof folderView>, id: string) => v.nodes.find((n) => n.id === id)!;
+
+  it('takes its folder colour and is counted in its folder, not in the root', () => {
+    const v = folderView();
+    expect(node(v, 'guides').color).toBe(node(v, 'g1').color);
+    expect(node(v, 'recipes').color).toBe(node(v, 'r1').color);
+    expect(node(v, 'guides').color).not.toBe(node(v, 'recipes').color);
+    expect(v.legend.map((l) => [l.label, l.count])).toEqual([
+      ['Recipes', 4],
+      ['Guides', 3],
+      ['/', 1],
+    ]);
+  });
+
+  it('is found by in: with its folder, and a filtered group keeps its colour', () => {
+    const all = folderView();
+    const only = folderView('in:"guides/"');
+    expect(ids(only)).toEqual(['g1', 'g2', 'guides']);
+    expect(node(only, 'guides').color).toBe(node(all, 'guides').color);
+    expect(only.legend.map((l) => [l.label, l.count])).toEqual([['Guides', 3]]);
+  });
+
+  it('every coloured node names its legend entry', () => {
+    const v = folderView();
+    for (const n of v.nodes) expect(v.legend.find((l) => l.key === n.group)?.color).toBe(n.color);
+  });
+});

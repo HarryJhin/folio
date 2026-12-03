@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { folderDisplay, folderTitleMap } from './folderTitles';
+import { folderDisplay, folderPages, folderTitleMap } from './folderTitles';
 
 const pages = [
   { path: 'index.md', title: 'Home' },
@@ -48,5 +48,18 @@ describe('folderTitleMap / folderDisplay', () => {
     expect(folderDisplay('ai-sdlc/missing/x', titles)).toBe('AI SDLC / missing / x');
     expect(folderDisplay('', titles)).toBeNull();
     expect(folderDisplay('/', titles)).toBeNull();
+  });
+});
+
+describe('folderPages', () => {
+  it('a same-named page stands for its directory, by the page tree rule; an index page or an ambiguous claim is left out', () => {
+    const map = folderPages(pages.map((p) => p.path));
+    expect(map.get('checklists.md')).toBe('checklists');
+    expect(map.get('plans.table.md')).toBe('plans');
+    expect(map.has('dup.md')).toBe(false);
+    expect(map.has('dup.canvas')).toBe(false);
+    expect(map.has('ai-sdlc/index.md')).toBe(false);
+    expect(map.has('lonely/x.md')).toBe(false);
+    expect(folderPages(['guide.md', 'guide/index.md', 'guide/a.md']).has('guide.md')).toBe(false);
   });
 });
