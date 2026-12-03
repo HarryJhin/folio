@@ -18,6 +18,16 @@
   --md-bg-subtle: #f5f5f4;
   --md-border: #e7e5e4;
   --md-link: #2563eb;
+  --md-ok: #2f9e44;
+  --md-syn-keyword: #7048e8;
+  --md-syn-string: #2f7a4d;
+  --md-syn-number: #b45309;
+  --md-syn-comment: #8d8681;
+  --md-syn-func: #1d6fa5;
+  --md-syn-type: #0c8599;
+  --md-syn-prop: #a1451e;
+  --md-syn-punctuation: #78716c;
+  --md-syn-invalid: #b91c1c;
 
   max-width: 72ch;
   margin: 0 auto;
@@ -35,6 +45,16 @@
     --md-bg-subtle: #211d1b;
     --md-border: #34302d;
     --md-link: #7fadfb;
+    --md-ok: #69db7c;
+    --md-syn-keyword: #b197fc;
+    --md-syn-string: #8ce99a;
+    --md-syn-number: #ffc078;
+    --md-syn-comment: #8d8681;
+    --md-syn-func: #74c0fc;
+    --md-syn-type: #66d9e8;
+    --md-syn-prop: #ffa8a8;
+    --md-syn-punctuation: #a8a29e;
+    --md-syn-invalid: #f87171;
   }
 }
 html[data-theme='dark'] .folio-markdown {
@@ -43,6 +63,16 @@ html[data-theme='dark'] .folio-markdown {
   --md-bg-subtle: #211d1b;
   --md-border: #34302d;
   --md-link: #7fadfb;
+  --md-ok: #69db7c;
+  --md-syn-keyword: #b197fc;
+  --md-syn-string: #8ce99a;
+  --md-syn-number: #ffc078;
+  --md-syn-comment: #8d8681;
+  --md-syn-func: #74c0fc;
+  --md-syn-type: #66d9e8;
+  --md-syn-prop: #ffa8a8;
+  --md-syn-punctuation: #a8a29e;
+  --md-syn-invalid: #f87171;
 }
 
 html[data-width='wide'] .folio-markdown {
@@ -280,6 +310,100 @@ html[data-theme='dark'] .folio-markdown .md-alert-caution { --alert-accent: #ff7
   border-radius: 0;
   font-size: 0.85em;
 }
+
+/* Header and copy button: beside the <pre>, so they stay in place while a
+   long line scrolls. The <code> inside scrolls instead of the <pre>. A block
+   with a language has a header row over its first 3em, and the copy button
+   sits at its right end; without a header the <pre>'s right padding is a
+   column of its own for the button, so a long line is cut before the button
+   instead of running under it. */
+.folio-markdown .folio-code-block {
+  position: relative;
+  margin: 1.25em 0;
+}
+.folio-markdown .folio-code-block > pre {
+  margin: 0;
+  overflow: hidden;
+}
+.folio-markdown .folio-code-block[data-copy]:not([data-language]) > pre { padding-right: 3em; }
+.folio-markdown .folio-code-block[data-language] > pre { padding-top: 4em; }
+.folio-markdown .folio-code-header {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3em;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  padding: 0 1.1em;
+  border-bottom: 1px solid var(--md-border);
+}
+.folio-markdown .folio-code-block[data-copy] > .folio-code-header { padding-right: 3em; }
+/* The language is generated content, not text: a selection, a copy and a
+   comment's painted range pass over it. */
+.folio-markdown .folio-code-header::before {
+  content: attr(data-language);
+  min-width: 0;
+  font-size: 0.8em;
+  line-height: 1.5;
+  color: var(--md-fg-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folio-markdown .folio-code-block > pre > code {
+  display: block;
+  overflow-x: auto;
+  /* The <pre>'s 1.55 lines, measured in the <code>'s smaller font (0.85em). */
+  line-height: calc(1.55 / 0.85);
+}
+.folio-markdown .folio-code-copy {
+  all: unset;
+  box-sizing: border-box;
+  position: absolute;
+  top: 0.55em;
+  right: 0.55em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.9em;
+  height: 1.9em;
+  border-radius: 6px;
+  color: var(--md-fg-muted);
+  background: var(--md-bg-subtle);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .folio-markdown .folio-code-copy:hover {
+    color: var(--md-fg);
+    background: var(--md-border);
+  }
+}
+.folio-markdown .folio-code-copy:focus-visible {
+  outline: 2px solid var(--md-link);
+  outline-offset: 1px;
+}
+.folio-markdown .folio-code-copy[data-copied] { color: var(--md-ok); }
+.folio-markdown .folio-code-copy svg {
+  width: 1em;
+  height: 1em;
+}
+@media print {
+  .folio-markdown .folio-code-copy { display: none; }
+  .folio-markdown .folio-code-block[data-copy]:not([data-language]) > pre { padding-right: 1.1em; }
+}
+
+/* Syntax colours. The --md-syn-* values equal the editor's colours for the same roles (editor.css). */
+.folio-markdown .folio-syn-keyword { color: var(--md-syn-keyword); }
+.folio-markdown .folio-syn-string { color: var(--md-syn-string); }
+.folio-markdown .folio-syn-number { color: var(--md-syn-number); }
+.folio-markdown .folio-syn-comment { color: var(--md-syn-comment); font-style: italic; }
+.folio-markdown .folio-syn-func { color: var(--md-syn-func); }
+.folio-markdown .folio-syn-type { color: var(--md-syn-type); }
+.folio-markdown .folio-syn-prop { color: var(--md-syn-prop); }
+.folio-markdown .folio-syn-punctuation { color: var(--md-syn-punctuation); }
+.folio-markdown .folio-syn-invalid { color: var(--md-syn-invalid); }
 
 .folio-markdown kbd {
   border: 1px solid var(--md-border);

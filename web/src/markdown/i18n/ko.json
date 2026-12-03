@@ -36,6 +36,10 @@
     "pinScroll": "표 고정(내부 스크롤, 머리글 행 고정)",
     "unpinScroll": "표 고정 해제(페이지 스크롤만)"
   },
+  "code": {
+    "copy": "코드 복사",
+    "copied": "복사됨"
+  },
   "backlinks": {
     "title": "백링크"
   },

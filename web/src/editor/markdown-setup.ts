@@ -27,6 +27,7 @@ import {
 } from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
 import type { MarkdownConfig } from '@lezer/markdown';
+import { CODE_SYNTAX_TAGS, type CodeSyntaxRole } from '../markdown/codeSyntax';
 import {
   fenceLanguages,
   folioAddToOptions,
@@ -55,6 +56,18 @@ import { wikilinkCompletions } from './wikilink';
  */
 export const noSetextHeadings: MarkdownConfig = { remove: ['SetextHeading'] };
 
+const CODE_SYNTAX_COLOR: Record<CodeSyntaxRole, string> = {
+  keyword: 'var(--folio-ed-syn-keyword)',
+  string: 'var(--folio-ed-syn-string)',
+  number: 'var(--folio-ed-syn-number)',
+  comment: 'var(--folio-ed-syn-comment)',
+  func: 'var(--folio-ed-syn-func)',
+  type: 'var(--folio-ed-syn-type)',
+  prop: 'var(--folio-ed-syn-prop)',
+  punctuation: 'var(--folio-ed-muted)',
+  invalid: 'var(--folio-ed-danger)',
+};
+
 const folioHighlight = HighlightStyle.define([
   { tag: t.heading1, fontSize: '1.65em', fontWeight: '650', lineHeight: '1.3' },
   { tag: t.heading2, fontSize: '1.38em', fontWeight: '650', lineHeight: '1.3' },
@@ -77,15 +90,11 @@ const folioHighlight = HighlightStyle.define([
   { tag: t.escape, color: 'var(--folio-ed-marker)' },
 
   // Embedded code inside fenced blocks.
-  { tag: [t.keyword, t.moduleKeyword, t.controlKeyword], color: 'var(--folio-ed-syn-keyword)' },
-  { tag: [t.string, t.special(t.string), t.regexp], color: 'var(--folio-ed-syn-string)' },
-  { tag: [t.number, t.bool, t.null], color: 'var(--folio-ed-syn-number)' },
-  { tag: [t.comment, t.lineComment, t.blockComment], color: 'var(--folio-ed-syn-comment)', fontStyle: 'italic' },
-  { tag: [t.function(t.variableName), t.function(t.propertyName)], color: 'var(--folio-ed-syn-func)' },
-  { tag: [t.typeName, t.className, t.namespace], color: 'var(--folio-ed-syn-type)' },
-  { tag: [t.propertyName, t.attributeName], color: 'var(--folio-ed-syn-prop)' },
-  { tag: [t.operator, t.punctuation, t.bracket], color: 'var(--folio-ed-muted)' },
-  { tag: t.invalid, color: 'var(--folio-ed-danger)' },
+  ...CODE_SYNTAX_TAGS.map(({ tag, role }) => ({
+    tag,
+    color: CODE_SYNTAX_COLOR[role],
+    ...(role === 'comment' ? { fontStyle: 'italic' } : {}),
+  })),
 ]);
 
 const folioTheme = EditorView.theme({

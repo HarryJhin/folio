@@ -14,6 +14,7 @@ import { extractHeadings, HEADING_ID_PREFIX } from './headings';
 import { createHeadingIdCursor } from './headingIds';
 import { EmbedView } from './EmbedView';
 import { renderMath } from './math';
+import { attachCodeBlockChrome, copyCodeBlock, highlightCodeBlocks } from './codeBlocks';
 import { requestSearch } from './searchEvent';
 import {
   cachedPageLinks,
@@ -109,6 +110,8 @@ export interface MarkdownProps {
    * heading and note numbering alone.
    */
   embedded?: { depth: number; chain: readonly string[] };
+  /** Copy buttons on code blocks; on unless set to false. Turn them off where a click on a code block does something else, so a button could never be pressed. */
+  codeCopy?: boolean;
 }
 
 /** How many times a wikilink the index had no row for yet is asked about again (the page was edited a moment ago and indexing lags the save). */
@@ -175,7 +178,7 @@ interface EmbedHost {
   label: string;
 }
 
-export function Markdown({ markdown, space, pagePath, pageId, shareLinksPageId, shareToken, publicSite, canCreate, onCreatePage, embedded }: MarkdownProps) {
+export function Markdown({ markdown, space, pagePath, pageId, shareLinksPageId, shareToken, publicSite, canCreate, onCreatePage, embedded, codeCopy = true }: MarkdownProps) {
   const navigate = useNavigate();
   const location = useLocation();
   // What belongs to the page being SHOWN: its saved collapse/table state and its backlinks. A note drawn inside another page has neither.
@@ -418,6 +421,13 @@ export function Markdown({ markdown, space, pagePath, pageId, shareLinksPageId, 
     if (containerRef.current) void renderMath(containerRef.current);
   }, [rendered]);
 
+  useEffect(() => {
+    const root = containerRef.current;
+    if (!root) return;
+    attachCodeBlockChrome(root, codeCopy ? { copy: t('code.copy'), copied: t('code.copied') } : null);
+    void highlightCodeBlocks(root);
+  }, [rendered, i18n.language, codeCopy]);
+
   // A wikilink the index has no row for yet (the page was edited a moment ago): ask again, a couple of times.
   useEffect(() => {
     if (wikilinks.status !== 'ready' || wikilinkRetry >= WIKILINK_RETRIES) return;
@@ -539,6 +549,13 @@ export function Markdown({ markdown, space, pagePath, pageId, shareLinksPageId, 
     if (toggle) {
       event.preventDefault();
       toggleCollapse(toggle.dataset.collapseToggle ?? '');
+      return;
+    }
+
+    const codeCopyButton = target.closest<HTMLButtonElement>('[data-code-copy]');
+    if (codeCopyButton) {
+      event.preventDefault();
+      void copyCodeBlock(codeCopyButton);
       return;
     }
 

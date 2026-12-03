@@ -45,6 +45,22 @@ visual editor), an image, a link, a quote, **callouts** (`> [!NOTE]`, `tip`,
 `important`, `warning`), a collapsible details block, emoji, a divider, and
 `::pagetree` — a live tree of child pages right in the text.
 
+**Code blocks in Reading** have the colours Live edit gives keywords, strings,
+numbers, comments, functions, types, properties and punctuation. The same goes
+wherever Folio draws a page for reading: a public site and the answers of
+"Ask Folio AI" on it, a share link, history and the cards of an Obsidian
+canvas. A block whose language Folio does not know, or that names none, stays
+plain text. A block whose fence names a language has a header row with that
+name as the fence writes it (`ts`, `python`), known to Folio or not; the name
+is not part of the text, so selecting, copying or commenting on the code leaves
+it out. In these views every code block has a copy button in its top right
+corner, at the end of the header row when there is one: it copies the code as
+written and shows a check mark for a moment. A long line scrolls sideways; in a
+block without a header row it is cut before the button, not under it. Print
+leaves the button out and keeps the header row. The button is not shown when the
+page is not a secure context (plain HTTP to any address but a loopback one such
+as `localhost`), where the browser offers no clipboard to write to.
+
 **Obsidian markup is read, not written.** A vault's notes look right in Folio:
 the files are never changed, Folio only draws what is already in the text, in
 Reading, Live and Source alike.

@@ -63,7 +63,7 @@ export class MdxBlockWidget extends WidgetType {
       mountReact(
         host,
         <MemoryRouter>
-          <Markdown markdown={this.source} space={this.space} pagePath={this.pagePath} />
+          <Markdown markdown={this.source} space={this.space} pagePath={this.pagePath} codeCopy={false} />
         </MemoryRouter>,
       );
     }
