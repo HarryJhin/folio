@@ -222,7 +222,7 @@ async function main(): Promise<void> {
   // share-link guest" reasoning as the share routes above; the handler does
   // its own session-or-share-token check (see server/forms/routes.ts).
   registerPublicFormRoutes(app);
-  // Public sites (13.10.2026): GET /api/public/** — anonymous, read-only views of
+  // Public sites (13.10.2026): /api/public/** — anonymous, read-only views of
   // a space whose visibility is 'public'. Never touches request.authUser.
   registerPublicSiteRoutes(app);
   // "Ask Folio AI" on a public site: POST/GET /api/public/spaces/:slug/assistant/** —

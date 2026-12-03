@@ -3,7 +3,7 @@ import remarkParse from 'remark-parse';
 import remarkDirective from 'remark-directive';
 import { visit } from 'unist-util-visit';
 import type { Root } from 'mdast';
-import type { MarkdownSegment, TextSegment } from './mermaidSplit';
+import type { MarkdownSegment, TextSegment } from '@shared/markdownFences';
 import type { MarkdownSegmentWithPagetree } from './pagetreeSplit';
 
 /**
@@ -22,7 +22,7 @@ export interface FormEmbedSegment {
  * Chained AFTER splitPagetreeDirectives in index.tsx (splitFormDirectives(
  * splitPagetreeDirectives(splitMermaidFences(markdown)))), so the input here
  * is already `MarkdownSegmentWithPagetree[]`, not the bare `MarkdownSegment[]`
- * mermaidSplit produces — a 'pagetree' segment rides through this pass
+ * splitMermaidFences produces — a 'pagetree' segment rides through this pass
  * untouched via the same "non-text segment, push and continue" branch below
  * a 'mermaid' one already does.
  */

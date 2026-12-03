@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { splitMermaidFences } from './mermaidSplit';
+import { splitMermaidFences } from '@shared/markdownFences';
 
 describe('```base fences (Obsidian Bases)', () => {
   it('a closed ```base fence becomes its own segment; an unterminated one stays text', () => {

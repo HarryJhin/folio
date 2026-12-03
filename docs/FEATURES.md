@@ -379,8 +379,9 @@ the line number.
   filter statements; words and phrases are dropped, and the dialog says so.
 - **`base` code blocks in documents** show the same view (in Reading mode and as
   a live widget in the editor; read-only, a click reveals the source), with `this`
-  meaning the document. Share links and public sites show a note instead,
-  because a base exposes properties.
+  meaning the document. Share links show a note instead, because a base
+  exposes properties; a public site shows the view over its public pages
+  (section 7).
 - **Export and search.** A base exports to Markdown as its YAML inside a `base`
   code fence; `kind:base` works in search.
 - **API and MCP.** `GET /api/pages/:id/base?view=&offset=&limit=`,
@@ -738,6 +739,15 @@ it exactly as they read a space with `instance` visibility.
   links with labels of up to 40 characters; a `nav` beyond that is ignored
   whole, like any invalid key of the file. Only the link of the page on
   screen is marked; on a phone the links scroll sideways.
+- **Bases.** A `.base` page and a `base` block in a public document or in a
+  text card of a public canvas show their view to visitors, read-only. The rows
+  are the site's public pages only. A visitor is sent each row's title and
+  path and, of its properties, only the values the view shows (its columns,
+  groups, summaries and card covers). A link to a page outside the site
+  stays text, and such a page is never a backlink. A block runs only as its
+  page holds it: `POST /api/public/spaces/:slug/pages/:id/base-block`
+  refuses any other query. A call returns at most 200 rows; a base shows 50
+  rows at a time, and "Show more" goes up to 200.
 - **Downloads** (opt-in per space): a page as Markdown, PDF or DOCX. PDF and
   DOCX are rate limited per address (`PUBLIC_EXPORT_PER_MINUTE`, default 6); a
   visitor's search query is cut at 200 characters.
@@ -746,8 +756,8 @@ it exactly as they read a space with `instance` visibility.
   folder and templates, nor anything below a restricted page (restrictions are
   inherited). A raw file is served only if a
   public page uses it. Visitors are not sent the names or cursors of the people
-  editing, and there are no comments, history, backlinks or notifications on
-  the site.
+  editing, and there are no comments, history, backlinks panel or
+  notifications on the site.
 - **Control.** Only administrators change visibility and publishing settings,
   from the browser (an API token is refused; the public demo allows it for the
   Folio Handbook, without a subdomain or a custom domain). The

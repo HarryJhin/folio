@@ -3,7 +3,7 @@ import remarkParse from 'remark-parse';
 import remarkDirective from 'remark-directive';
 import { visit } from 'unist-util-visit';
 import type { Root } from 'mdast';
-import type { MarkdownSegment, TextSegment } from './mermaidSplit';
+import type { MarkdownSegment, TextSegment } from '@shared/markdownFences';
 
 /**
  * Round 13: `::pagetree{depth=N}` (leaf) or `:::pagetree{depth=N}\n:::`

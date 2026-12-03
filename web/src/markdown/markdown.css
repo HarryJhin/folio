@@ -1166,7 +1166,7 @@ html[data-theme='dark'] .folio-hint { background: #e7e5e4; color: #1c1917; }
 }
 html[data-theme='dark'] .folio-offer { background: #e7e5e4; color: #1c1917; }
 
-/* MDX components (mdx.ts): a JSX component of an `.mdx` page — <Aside>, <Tabs>, <Card> — shown as a labelled box
+/* MDX components (shared/mdxMarkdown.ts): a JSX component of an `.mdx` page — <Aside>, <Tabs>, <Card> — shown as a labelled box
    with its Markdown body inside; nested components nest. Folio does not run them; the box says what they are. */
 .folio-markdown .folio-mdx { margin: 1.1em 0; }
 .folio-markdown .folio-mdx__box {

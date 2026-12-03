@@ -12,7 +12,7 @@
  * the document: which line ranges are ESM and which are one JSX component, so the
  * editor can fold each into one compact block (web/src/editor/mdx-widget.tsx) and
  * the Reading view can render the component's Markdown body in a labelled box
- * (web/src/markdown/mdx.ts) instead of dropping the tag or showing it as text.
+ * (shared/mdxMarkdown.ts) instead of dropping the tag or showing it as text.
  *
  * Pure and dependency-free, shared by the server and the web app. Positions are
  * character offsets into the text it was given (front matter already stripped).

@@ -1,5 +1,3 @@
-import { stripFrontmatter } from './frontmatter';
-
 /**
  * Splits a markdown document into alternating text/mermaid segments on
  * top-level ```mermaid fences, so the caller can run the unified pipeline
@@ -12,6 +10,8 @@ import { stripFrontmatter } from './frontmatter';
  * character at least as long, alone on its line. An unterminated fence runs
  * to the end of the document (matches CommonMark's own fallback).
  */
+
+import { mdxToMarkdown } from './mdxMarkdown.js';
 
 export interface TextSegment {
   type: 'text';
@@ -32,12 +32,15 @@ export interface BaseFenceSegment {
 export type MarkdownSegment = TextSegment | MermaidSegment | BaseFenceSegment;
 
 const FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})[ \t]*(\S*)/;
+/** The same pattern as web/src/markdown/frontmatter.ts's: the reading view and the server must cut a document alike. */
+const FRONTMATTER_RE = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/;
 
 export function splitMermaidFences(rawMarkdown: string): MarkdownSegment[] {
   // Round 5: a page's frontmatter block (icon/cover) round-trips through
   // this same `markdown` string — strip it before splitting so it never
-  // ends up rendered as garbage in segment 0. See frontmatter.ts.
-  const markdown = stripFrontmatter(rawMarkdown);
+  // ends up rendered as garbage in segment 0. Same pattern as
+  // web/src/markdown/frontmatter.ts.
+  const markdown = rawMarkdown.replace(FRONTMATTER_RE, '');
   const lines = markdown.split(/\r\n|\r|\n/);
   const segments: MarkdownSegment[] = [];
   let textLines: string[] = [];
@@ -95,4 +98,14 @@ export function splitMermaidFences(rawMarkdown: string): MarkdownSegment[] {
   // plain (no mermaid) document down to nothing.
   if (segments.length === 1) return segments;
   return segments.filter((s) => s.type !== 'text' || s.value.trim() !== '');
+}
+
+/**
+ * The bodies of a document's ```base fences, as the reading view renders them: an `.mdx` page (`mdx`) is rewritten
+ * first, as web/src/markdown/index.tsx does. The public site answers a base block only when the page holds it
+ * (server/publicSiteRoutes.ts), so both sides split the same way.
+ */
+export function baseFenceSources(markdown: string, mdx = false): string[] {
+  const text = mdx ? mdxToMarkdown(markdown.replace(FRONTMATTER_RE, '')) : markdown;
+  return splitMermaidFences(text).flatMap((segment) => (segment.type === 'base' ? [segment.code] : []));
 }

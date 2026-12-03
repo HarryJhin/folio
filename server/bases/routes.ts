@@ -14,7 +14,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { BaseConfig, BaseQueryResponse, BaseSourceResponse } from '../../shared/bases/types.js';
-import { BASE_MAX_BYTES } from '../../shared/bases/types.js';
+import { BASE_DEFAULT_LIMIT, BASE_MAX_BYTES } from '../../shared/bases/types.js';
 import { parseBaseConfig } from '../../shared/bases/parse.js';
 import { userViewer } from '../accessSql.js';
 import { recordAudit } from '../audit.js';
@@ -24,7 +24,7 @@ import * as gitSync from '../gitSync.js';
 import * as storage from '../storage.js';
 import type { PageIndexEntry } from '../storage.js';
 import { parseBody } from '../validate.js';
-import { queryBase } from './query.js';
+import { queryBase, type BaseQueryOptions } from './query.js';
 import { BaseConflictError, sourceResponse, writeBase } from './service.js';
 
 const viewSchema = z.object({ type: z.string().min(1).max(100), name: z.string().min(1).max(200) }).passthrough();
@@ -46,6 +46,8 @@ const previewBodySchema = z.object({
   limit: z.number().int().min(1).optional(),
 });
 
+export const publicBaseBlockBodySchema = previewBodySchema.omit({ pageId: true });
+
 function tokenMayWrite(request: FastifyRequest): boolean {
   return request.tokenScopes === undefined || request.tokenScopes.includes('write');
 }
@@ -63,31 +65,17 @@ function numberParam(raw: unknown): number | undefined {
   return Number.isFinite(n) ? Math.floor(n) : undefined;
 }
 
-/** Runs a base for a reader in `space`. `thisPageId`: the page `this` means. */
-export async function answerBase(
-  request: FastifyRequest,
-  space: string,
+type BaseWindow = { view?: string; offset?: number; limit?: number };
+
+async function runBaseText(
   text: string,
-  thisPageId: string | null,
-  window: { view?: string; offset?: number; limit?: number },
+  options: Pick<BaseQueryOptions, 'space' | 'viewer' | 'spaceEditor' | 'tokenMayWrite' | 'thisPageId'>,
+  window: BaseWindow,
 ): Promise<BaseQueryResponse> {
   const parsed = parseBaseConfig(text);
   if (!parsed.config) return emptyResponse(parsed.error ?? { message: 'The base file could not be read.' });
-  const user = request.authUser!;
-  const role = await session.effectiveRole(user, space);
   try {
-    const response = await queryBase({
-      space,
-      config: parsed.config,
-      viewName: window.view,
-      viewer: userViewer(user),
-      spaceEditor: session.roleAtLeast(role, 'editor'),
-      tokenMayWrite: tokenMayWrite(request),
-      thisPageId,
-      folderTitles: true,
-      offset: window.offset,
-      limit: window.limit,
-    });
+    const response = await queryBase({ ...options, config: parsed.config, viewName: window.view, folderTitles: true, offset: window.offset, limit: window.limit });
     if (parsed.warnings.length) response.warnings.unshift(...parsed.warnings);
     return response;
   } catch (err) {
@@ -96,18 +84,34 @@ export async function answerBase(
   }
 }
 
+/** Runs a base for a reader in `space`. `thisPageId`: the page `this` means. */
+export async function answerBase(request: FastifyRequest, space: string, text: string, thisPageId: string | null, window: BaseWindow): Promise<BaseQueryResponse> {
+  const user = request.authUser!;
+  const role = await session.effectiveRole(user, space);
+  return runBaseText(text, { space, viewer: userViewer(user), spaceEditor: session.roleAtLeast(role, 'editor'), tokenMayWrite: tokenMayWrite(request), thisPageId }, window);
+}
+
+/**
+ * Runs a base for an anonymous visitor of the public site of `space`: the rows are the public pages only (accessSql.ts,
+ * viewer kind 'public'), every row has canEdit false, and a call returns BASE_DEFAULT_LIMIT rows at most.
+ */
+export function answerPublicBase(space: string, text: string, thisPageId: string, window: BaseWindow): Promise<BaseQueryResponse> {
+  const limit = Math.min(window.limit ?? BASE_DEFAULT_LIMIT, BASE_DEFAULT_LIMIT);
+  return runBaseText(text, { space, viewer: { kind: 'public', space }, spaceEditor: false, tokenMayWrite: false, thisPageId }, { ...window, limit });
+}
+
+export function windowParams(query: unknown): BaseWindow {
+  const q = query as Record<string, unknown> | undefined;
+  return { view: typeof q?.view === 'string' ? q.view : undefined, offset: numberParam(q?.offset), limit: numberParam(q?.limit) };
+}
+
 export function registerBaseRoutes(app: FastifyInstance): void {
   app.get('/api/pages/:id/base', async (request) => {
     const { id } = request.params as { id: string };
     const entry = await session.requirePageRole(request, id, 'viewer');
     if (entry.kind !== 'base') throw badRequest('page is not a base');
     const { text } = await storage.readBaseRaw(id);
-    const q = request.query as Record<string, unknown> | undefined;
-    return answerBase(request, entry.space, text, entry.id, {
-      view: typeof q?.view === 'string' ? q.view : undefined,
-      offset: numberParam(q?.offset),
-      limit: numberParam(q?.limit),
-    });
+    return answerBase(request, entry.space, text, entry.id, windowParams(request.query));
   });
 
   app.get('/api/pages/:id/base/source', async (request) => {

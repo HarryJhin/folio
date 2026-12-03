@@ -28,7 +28,11 @@ import {
   type TreeNode,
   type User,
 } from '../shared/contracts.js';
+import type { BaseQueryResponse } from '../shared/bases/types.js';
+import { baseFenceSources } from '../shared/markdownFences.js';
+import { isMdxPagePath } from '../shared/mdxMarkdown.js';
 import { recordAudit } from './audit.js';
+import { answerPublicBase, publicBaseBlockBodySchema, windowParams } from './bases/routes.js';
 import * as session from './auth/session.js';
 import { assertNoDemoPublicHostnames, isDemoMode } from './demo.js';
 import { buildEmbed, parseEmbedDepth } from './embed.js';
@@ -148,6 +152,30 @@ export function registerPublicSiteRoutes(app: FastifyInstance): void {
     const q = request.query as Record<string, unknown>;
     const options = { ...graph.parseGraphOptions(q), tags: false, files: false, unresolved: false };
     return graph.getSpaceGraph(site.slug, { kind: 'public', space: site.slug }, options, graph.clampGraphLimit(q?.limit));
+  });
+
+  // A public `.base` page: its view, run over the public pages only (bases/routes.ts answerPublicBase).
+  app.get('/api/public/spaces/:slug/pages/:id/base', async (request): Promise<BaseQueryResponse> => {
+    const site = await requirePublicSpace(request);
+    const entry = await requirePublicPage(request, site);
+    if (entry.kind !== 'base') throw notFound('page');
+    const { text } = await storage.readBaseRaw(entry.id);
+    return answerPublicBase(site.slug, text, entry.id, windowParams(request.query));
+  });
+
+  // A ```base block of a public page (a document, or a text card of a canvas). Answered only when the page holds that
+  // very block, so a visitor runs the queries the site's authors wrote and none of their own.
+  app.post('/api/public/spaces/:slug/pages/:id/base-block', async (request): Promise<BaseQueryResponse> => {
+    const site = await requirePublicSpace(request);
+    const entry = await requirePublicPage(request, site);
+    const body = parseBody(publicBaseBlockBodySchema, request.body);
+    const doc = await buildPageDoc(entry, { kind: 'public', space: site.slug });
+    const blocks =
+      typeof doc.markdown === 'string'
+        ? baseFenceSources(doc.markdown, isMdxPagePath(doc.path))
+        : (doc.canvas?.document?.nodes ?? []).flatMap((node) => (node.type === 'text' ? baseFenceSources(node.text) : []));
+    if (!blocks.includes(body.source)) throw notFound('base block');
+    return answerPublicBase(site.slug, body.source, entry.id, body);
   });
 
   // .../pages/:id/export.(md|pdf|docx) - opt-in per space, throttled per IP.

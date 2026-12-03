@@ -183,6 +183,17 @@ export interface BasePreviewBody {
   limit?: number;
 }
 
+/**
+ * POST /api/public/spaces/:slug/pages/:id/base-block: a ```base block of the public page `:id` (`this`), as the page's
+ * text holds it. The site answers only a block the page holds, so a visitor cannot run a query of their own.
+ */
+export interface PublicBaseBlockBody {
+  source: string;
+  view?: string;
+  offset?: number;
+  limit?: number;
+}
+
 /** Candidate pages evaluated per query at most (after the SQL prefilter, by path). */
 export const BASE_SCAN_CAP = 5000;
 /** Rows per response page. */
