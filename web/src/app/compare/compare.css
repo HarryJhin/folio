@@ -47,7 +47,8 @@ html [data-compare-body] .folio-markdown.folio-markdown {
   padding: 0.5rem 0 3rem;
 }
 
-/* Tables and code blocks scroll inside their own box (`.folio-table-wrap` and `pre` already have overflow-x: auto);
+/* Tables and code blocks scroll inside their own box (`.folio-table-wrap`, and a code block's `pre`, or its `code`
+   when the block has a language header or a copy button, have overflow-x: auto);
    the "medium" / "full" width modes would centre a box wider than the column around its middle, where the overflow
    on the left can never be scrolled to. */
 html [data-compare-body] .folio-markdown .folio-table-wrap:has(> table.folio-table-display-medium),

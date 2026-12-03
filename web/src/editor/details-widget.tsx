@@ -139,7 +139,7 @@ export class DetailsWidget extends WidgetType {
         <p className="cm-md-details__empty">{t('details.empty')}</p>
       ) : (
         <MemoryRouter>
-          <Markdown markdown={this.body} space={this.space} pagePath={this.pagePath} />
+          <Markdown markdown={this.body} space={this.space} pagePath={this.pagePath} codeCopy={false} />
         </MemoryRouter>
       ),
     );

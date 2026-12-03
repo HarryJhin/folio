@@ -57,7 +57,7 @@ export class HtmlBlockWidget extends WidgetType {
     mountReact(
       host,
       <MemoryRouter>
-        <Markdown markdown={this.html} space={this.space} pagePath={this.pagePath} />
+        <Markdown markdown={this.html} space={this.space} pagePath={this.pagePath} codeCopy={false} />
       </MemoryRouter>,
     );
 

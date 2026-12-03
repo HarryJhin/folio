@@ -357,6 +357,33 @@ Plain TypeScript with no DOM lives in `shared/` so both sides import it.
   (`gfm-table.ts`); it now builds a nested tree, so a cell draws bold inside
   underline, highlight inside bold and a status tag, and reading a rich cell
   back keeps underline and highlight.
+- **Code blocks**: one list of token groups, `web/src/markdown/codeSyntax.ts`,
+  colours fenced code in Live edit (`folioHighlight`) and in Reading
+  (`codeBlocks.ts`). Reading colours the DOM after it is drawn, with the
+  parsers and the fence-name match (`LanguageDescription.matchLanguageName`)
+  that Live edit uses; the pipeline's HTML stays plain. The colour values are
+  written twice and kept equal by hand: `--md-syn-*` in `markdown.css` against
+  `--folio-ed-syn-*`, `--folio-ed-muted` (punctuation) and `--folio-ed-danger`
+  (invalid) in `editor.css`. Only those nine groups match. `folioHighlight`
+  also styles the tags it uses for Markdown itself (escape, atom, labelName,
+  processingInstruction, link, url, heading, emphasis and others), and a
+  language parser can give a token one of them (a CSS keyframe name, a YAML
+  anchor, an XML processing instruction): Live edit styles such a token,
+  Reading leaves it plain. A block that names a language or gets a copy
+  button sits in a `.folio-code-block` wrapper. The language header
+  (`.folio-code-header`) and the copy button come before the `<pre>` and are
+  absolutely positioned over it; both carry `data-reading-chrome`. The header
+  shows the fence's word as written from its `data-language` (also on the
+  wrapper) through CSS `content: attr()`, so it has no text node: a comment's
+  painted range is one DOM range that would colour any text inside it, and a
+  range from the paragraph above into the code would otherwise take the name
+  in. The copy button copies the `<pre>`'s text only. Inside the wrapper
+  the `<code>` scrolls instead of the `<pre>`; a block with a header adds
+  the header's 3em to the `<pre>`'s top padding, and a block with a button but no
+  header keeps a column on the right free for the button. `<Markdown
+  codeCopy={false}>` leaves the button out but keeps the header; Live edit's
+  previews of details, HTML and MDX blocks use it, because a click on a code
+  block there opens the source.
 
 ### Git synchronization
 
