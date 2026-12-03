@@ -8,7 +8,7 @@
  * coloured in the browser (graphModel.ts), so a toggle or a search never
  * refetches. Settings are remembered per space (graphSettings.ts).
  */
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -19,6 +19,7 @@ import { useSetHeaderInfo } from '../Shell';
 import { requestSearch } from '../../markdown/searchEvent';
 import { GraphCanvas, type GraphCanvasHandle } from './GraphCanvas';
 import { GraphControls } from './GraphControls';
+import { GraphLegend, legendHighlight, overlayInsets } from './GraphLegend';
 import { buildGraphView, isPageNode, type ViewNode } from './graphModel';
 import { useGraphSettings } from './graphSettings';
 import '../i18n/register';
@@ -35,7 +36,11 @@ export function GraphPage() {
   const [settings, update] = useGraphSettings(space);
   const [controlsOpen, setControlsOpen] = useState(false);
   const [selected, setSelected] = useState<ViewNode | null>(null);
+  const [highlighted, setHighlighted] = useState<string | null>(null);
   const canvasRef = useRef<GraphCanvasHandle>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const legendRef = useRef<HTMLDivElement>(null);
+  const fitInsets = useCallback(() => overlayInsets(overlayRef.current, legendRef.current), []);
 
   const { data, error, isLoading } = useQuery({
     queryKey: pageId ? ['page-graph', pageId, settings.depth, settings.direction, settings.showTree] : ['space-graph', space],
@@ -61,6 +66,7 @@ export function GraphPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [data, settings.search, settings.showTags, settings.showFiles, settings.showUnresolved, settings.showOrphans, settings.showTree, settings.colorBy, groupsKey, settings.sizeByDegree, settings.nodeSize, t],
   );
+  const highlight = useMemo(() => legendHighlight(view.nodes, highlighted), [view.nodes, highlighted]);
 
   const open = (node: ViewNode) => {
     // A page of another space opens in its own space.
@@ -84,6 +90,8 @@ export function GraphPage() {
           onOpen={open}
           onSelect={setSelected}
           selectedId={selected?.id ?? null}
+          highlight={highlight}
+          fitInsets={fitInsets}
           ariaLabel={t('graph.aria', { nodes: view.nodes.length, links: view.links.length })}
           handleRef={canvasRef}
         />
@@ -91,7 +99,7 @@ export function GraphPage() {
 
       {/* Top-left: what this is, how much of it, and the way back and forth between space and page.
           On a phone it stops short of the zoom / settings buttons (10.5rem) and the counts wrap under the title. */}
-      <div className="pointer-events-none absolute left-3 top-3 flex max-w-[calc(100%-10.5rem)] flex-col gap-1 sm:max-w-md">
+      <div ref={overlayRef} className="pointer-events-none absolute left-3 top-3 flex max-w-[calc(100%-10.5rem)] flex-col gap-1 sm:max-w-md">
         <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-lg border border-neutral-200 bg-white/90 px-2.5 py-1.5 text-xs text-neutral-600 shadow-sm backdrop-blur dark:border-neutral-800 dark:bg-neutral-900/90 dark:text-neutral-300">
           <Waypoints size={14} className="shrink-0 text-indigo-500" aria-hidden="true" />
           <span className="font-medium text-neutral-800 dark:text-neutral-100">{pageId ? t('graph.local.title') : t('graph.title')}</span>
@@ -149,29 +157,19 @@ export function GraphPage() {
       </div>
 
       {/* Bottom-left: legend; a click shows only that group. */}
-      {view.legend.length > 0 && (
-        <div className="absolute bottom-3 left-3 flex max-w-[calc(100%-1.5rem)] flex-wrap gap-1 sm:max-w-xl">
-          {view.legend.map((entry) => {
-            const active = !!entry.query && settings.search.trim() === entry.query;
-            return (
-              <button
-                key={`${entry.label}-${entry.color}`}
-                type="button"
-                disabled={!entry.query}
-                onClick={() => entry.query && update({ search: active ? '' : entry.query })}
-                title={entry.query ? t('graph.legendFilter', { query: entry.query }) : undefined}
-                className={`flex items-center gap-1.5 rounded-full border bg-white/90 px-2 py-0.5 text-[11px] text-neutral-700 shadow-sm backdrop-blur enabled:hover:bg-white dark:bg-neutral-900/90 dark:text-neutral-300 dark:enabled:hover:bg-neutral-800 ${
-                  active ? 'border-indigo-400' : 'border-neutral-200 dark:border-neutral-800'
-                }`}
-              >
-                <span className="h-2.5 w-2.5 rounded-full" style={{ background: entry.color }} aria-hidden="true" />
-                <span className="max-w-40 truncate">{entry.label}</span>
-                <span className="tabular-nums text-neutral-400">{entry.count}</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
+      <GraphLegend
+        entries={view.legend}
+        activeQuery={settings.search.trim() || null}
+        onToggle={(entry, active) => {
+          canvasRef.current?.refit();
+          setSelected(null);
+          setHighlighted(null);
+          update({ search: active ? '' : entry.query });
+        }}
+        onHighlight={setHighlighted}
+        describe={(entry) => t('graph.legendFilter', { query: entry.query })}
+        legendRef={legendRef}
+      />
 
       {/* Touch: the tapped node, with the way to open it. */}
       {selected && (

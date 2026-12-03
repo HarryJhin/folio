@@ -1,9 +1,10 @@
 /**
  * The public site's graph: the space's pages as the anonymous visitor sees them (GET /api/public/spaces/:slug/graph),
  * drawn by the app's GraphCanvas. Lazy chunk, like the app's GraphPage, so d3-force loads only when a site opens it.
- * A node opens its page on the site; on touch the first tap selects and a card offers to open it.
+ * A node opens its page on the site; on touch the first tap selects and a card offers to open it. The legend filters
+ * the graph by group for this visit (nothing is saved).
  */
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
@@ -11,6 +12,7 @@ import { Maximize, Minus, Plus, Waypoints } from 'lucide-react';
 import type { GraphNodeKind, PublicSiteInfo } from '@shared/contracts';
 import { api } from '../api';
 import { GraphCanvas, type GraphCanvasHandle } from '../graph/GraphCanvas';
+import { GraphLegend, legendHighlight, overlayInsets } from '../graph/GraphLegend';
 import { buildGraphView, isPageNode, type ViewNode } from '../graph/graphModel';
 import { useGraphSettings } from '../graph/graphSettings';
 import { PUBLIC_SITE_QUERY_KEY, publicPageUrl } from './publicSite';
@@ -24,7 +26,12 @@ export function PublicGraph({ site }: { site: PublicSiteInfo }) {
   const navigate = useNavigate();
   const [settings] = useGraphSettings(`public:${site.space}`);
   const [selected, setSelected] = useState<ViewNode | null>(null);
+  const [filter, setFilter] = useState<string | null>(null);
+  const [highlighted, setHighlighted] = useState<string | null>(null);
   const canvasRef = useRef<GraphCanvasHandle>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const legendRef = useRef<HTMLDivElement>(null);
+  const fitInsets = useCallback(() => overlayInsets(overlayRef.current, legendRef.current), []);
 
   const { data, error, isLoading } = useQuery({
     queryKey: [PUBLIC_SITE_QUERY_KEY, site.space, 'graph'],
@@ -36,14 +43,15 @@ export function PublicGraph({ site }: { site: PublicSiteInfo }) {
   const view = useMemo(
     () =>
       data
-        ? buildGraphView(data, settings, data.center, {
+        ? buildGraphView(data, { ...settings, search: filter ?? '' }, data.center, {
             kind: (k: GraphNodeKind) => t(`graph.kinds.${k}`),
             rootFolder: t('graph.groups.rootFolder'),
             otherSpace: t('graph.groups.otherSpace'),
           })
         : { nodes: [], links: [], legend: [] },
-    [data, settings, t],
+    [data, settings, filter, t],
   );
+  const highlight = useMemo(() => legendHighlight(view.nodes, highlighted), [view.nodes, highlighted]);
 
   const open = (node: ViewNode) => {
     if (isPageNode(node)) navigate(publicPageUrl(site, node.id));
@@ -63,12 +71,14 @@ export function PublicGraph({ site }: { site: PublicSiteInfo }) {
           onOpen={open}
           onSelect={setSelected}
           selectedId={selected?.id ?? null}
+          highlight={highlight}
+          fitInsets={fitInsets}
           ariaLabel={t('graph.aria', { nodes: view.nodes.length, links: view.links.length })}
           handleRef={canvasRef}
         />
       )}
 
-      <div className="pointer-events-none absolute left-3 top-3 flex max-w-[calc(100%-8rem)] flex-col gap-1 sm:max-w-md">
+      <div ref={overlayRef} className="pointer-events-none absolute left-3 top-3 flex max-w-[calc(100%-8rem)] flex-col gap-1 sm:max-w-md">
         <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-lg border border-neutral-200 bg-white/90 px-2.5 py-1.5 text-xs text-neutral-600 shadow-sm backdrop-blur dark:border-neutral-800 dark:bg-neutral-900/90 dark:text-neutral-300">
           <Waypoints size={14} className="shrink-0 text-indigo-500" aria-hidden="true" />
           <span className="font-medium text-neutral-800 dark:text-neutral-100">{t('graph.title')}</span>
@@ -100,20 +110,19 @@ export function PublicGraph({ site }: { site: PublicSiteInfo }) {
         </button>
       </div>
 
-      {view.legend.length > 0 && (
-        <div className="absolute bottom-3 left-3 flex max-w-[calc(100%-1.5rem)] flex-wrap gap-1 sm:max-w-xl">
-          {view.legend.map((entry) => (
-            <span
-              key={`${entry.label}-${entry.color}`}
-              className="flex items-center gap-1.5 rounded-full border border-neutral-200 bg-white/90 px-2 py-0.5 text-[11px] text-neutral-700 shadow-sm backdrop-blur dark:border-neutral-800 dark:bg-neutral-900/90 dark:text-neutral-300"
-            >
-              <span className="h-2.5 w-2.5 rounded-full" style={{ background: entry.color }} aria-hidden="true" />
-              <span className="max-w-40 truncate">{entry.label}</span>
-              <span className="tabular-nums text-neutral-400">{entry.count}</span>
-            </span>
-          ))}
-        </div>
-      )}
+      <GraphLegend
+        entries={view.legend}
+        activeQuery={filter}
+        onToggle={(entry, active) => {
+          canvasRef.current?.refit();
+          setSelected(null);
+          setHighlighted(null);
+          setFilter(active ? null : (entry.query ?? null));
+        }}
+        onHighlight={setHighlighted}
+        describe={(entry) => t('graph.legendFilter', { query: entry.label })}
+        legendRef={legendRef}
+      />
 
       {selected && isPageNode(selected) && (
         <div className="absolute inset-x-3 bottom-12 mx-auto flex max-w-sm items-center gap-2 rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm shadow-lg dark:border-neutral-800 dark:bg-neutral-900">

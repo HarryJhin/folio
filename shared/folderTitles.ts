@@ -74,3 +74,33 @@ export function folderDisplay(dir: string, titles: ReadonlyMap<string, string>, 
   const parts = clean.split('/');
   return parts.map((seg, i) => titles.get(parts.slice(0, i + 1).join('/')) ?? seg).join(sep);
 }
+
+const INDEX_PAGE = /^(index|README)\.mdx?$/;
+
+/**
+ * Page path → the directory that page stands for by its name (`plans.table.md` → `plans`), by the page tree's rule:
+ * the directory holds something, has no index.md or README.md of its own, and no other page claims it. An index or
+ * README page is left out: it already sits inside its directory.
+ */
+export function folderPages(paths: readonly string[]): Map<string, string> {
+  const owned = new Set<string>();
+  for (const p of paths) if (INDEX_PAGE.test(nameOf(p))) owned.add(dirOf(p));
+  const used = new Set<string>();
+  for (const p of paths) for (let d = dirOf(p); d !== '' && !used.has(d); d = dirOf(d)) used.add(d);
+  const claims = new Map<string, string[]>();
+  for (const p of paths) {
+    const name = nameOf(p);
+    if (INDEX_PAGE.test(name)) continue;
+    const stem = stemOf(name);
+    if (!stem) continue;
+    const dir = dirOf(p);
+    const candidate = dir ? `${dir}/${stem}` : stem;
+    if (!used.has(candidate) || owned.has(candidate)) continue;
+    const list = claims.get(candidate) ?? [];
+    list.push(p);
+    claims.set(candidate, list);
+  }
+  const out = new Map<string, string>();
+  for (const [dir, list] of claims) if (list.length === 1) out.set(list[0], dir);
+  return out;
+}

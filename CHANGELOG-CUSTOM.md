@@ -2,6 +2,10 @@
 
 Changes integrated into the `custom` branch, dated by source commit. Since 2026-11-28 the branch builds on upstream `main` at `726bf53`, six commits after Folio 0.4.6. The first entries cover the fork from `726bf53` through `8b196e0`. [Compare the two revisions](https://github.com/HarryJhin/folio/compare/726bf539b7ef592ec84947916f09a278261df482...8b196e0da096b1fa2e5fa962465e839464ca4319).
 
+## 2026-12-03
+
+- The graph view changes how it moves and labels its nodes, in the app, in the local graph panel and on a public site. Highlights fade in and out, fit and the zoom buttons move the view smoothly, a graph fades in when it first appears, after its layout has run for a moment, and a released node goes back into the layout. On a graph of more than 40 nodes the overview names the most linked nodes, and the other names appear together as you zoom in, placed so that they do not cover each other; pointing the mouse at a node whose name is cut short shows the name in full. Pointing at a legend entry that filters brings its group forward, a group keeps its colour while a filter is on, and a public site's legend now filters by group as the app's does. A page that the page tree shows as a folder's page (`plans.md` next to `plans/`) is found by `in:` with that folder's pages and, with colours by top folder, takes the folder's colour. When the graph is taller than it is wide, the layout uses the height. With reduced motion the graph changes at once. [PR #15](https://github.com/HarryJhin/folio/pull/15)
+
 ## 2026-12-02
 
 - A public site can put its own links in the header: `"nav"` in `.folio/site.json`, a label and a page path each. The header then shows the site name and the links in place of the breadcrumbs, next to its buttons; a link to a page a visitor may not read, or a second link to the same page, is left out. [PR #14](https://github.com/HarryJhin/folio/pull/14)
