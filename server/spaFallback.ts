@@ -30,7 +30,7 @@ import type { FastifyStaticOptions } from '@fastify/static';
 const NEVER_SPA_FALLBACK = ['/api/', '/internal/assistant-run/', '/files/', '/a/', '/art/', '/collab', '/assets/', '/robots.txt', '/sitemap.xml', '/llms.txt', '/llms-full.txt', '/sw.js', '/manifest.webmanifest', '/offline.html'];
 
 export function shouldServeSpaFallback(method: string | undefined, url: string): boolean {
-  if (method !== 'GET') return false;
+  if (method !== 'GET' && !(method === 'HEAD' && /^\/(?:p|posts|public)\//.test(url))) return false;
   return !NEVER_SPA_FALLBACK.some((prefix) => url.startsWith(prefix));
 }
 

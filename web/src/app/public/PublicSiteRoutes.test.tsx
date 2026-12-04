@@ -47,12 +47,12 @@ const SITE: PublicSiteInfo = {
   nav: [],
 };
 
-function stubFetch() {
+function stubFetch(site = SITE) {
   const fetchMock = vi.fn((input: unknown) => {
     const url = String(input);
     const body =
       url === '/api/public/site' || url === '/api/public/spaces/docs'
-        ? SITE
+        ? structuredClone(site)
         : url === '/api/public/spaces/docs/tree'
           ? { tree: [] }
           : /\/pages\/(p\d)$/.test(url)
@@ -69,8 +69,8 @@ function stubFetch() {
 }
 
 function Where() {
-  const { pathname, search } = useLocation();
-  return <div data-testid="where">{pathname + search}</div>;
+  const { pathname, search, hash } = useLocation();
+  return <div data-testid="where">{pathname + search + hash}</div>;
 }
 
 /** Exposes the router's navigate() so a test can move between URLs without a full re-render. */
@@ -104,6 +104,42 @@ describe('PublicHostRoutes', () => {
 
     renderAt('/p/p2', <PublicHostRoutes slug="docs" />);
     await waitFor(() => expect(screen.getByTestId('markdown-body').textContent).toBe('body of p2'));
+  });
+
+  it('opens posts in host and path mode and preserves the fragment when normalizing an old ID link', async () => {
+    stubFetch({ ...SITE, postSlugs: { p2: 'introduction' } });
+    for (const [from, to, view] of [
+      ['/posts/introduction', '/posts/introduction', <PublicHostRoutes slug="docs" />],
+      ['/public/docs/posts/introduction', '/public/docs/posts/introduction', <PublicPathRoutes />],
+      ['/p/p2?q=1#details', '/posts/introduction?q=1#details', <PublicHostRoutes slug="docs" />],
+    ] as const) {
+      const { unmount } = renderAt(from, view);
+      await waitFor(() => expect(screen.getByTestId('markdown-body').textContent).toBe('body of p2'));
+      expect(screen.getByTestId('where').textContent).toBe(to);
+      unmount();
+    }
+  });
+
+  it('looks up a newly published slug again and decodes exactly one URL segment', async () => {
+    const site = { ...SITE, postSlugs: {} as Record<string, string> };
+    const fetch = stubFetch(site);
+    const slug = 'literal%2F #?';
+    const path = '/posts/' + encodeURIComponent(slug);
+    renderAt(path, <PublicHostRoutes slug="docs" />);
+    await screen.findByText(/page.*moved/i);
+    act(() => navigateTo('/'));
+    await screen.findByTestId('markdown-body');
+    site.postSlugs.p2 = slug;
+    act(() => navigateTo(path));
+    await waitFor(() => expect(screen.getByTestId('markdown-body').textContent).toBe('body of p2'));
+    expect(fetch.mock.calls.filter(([url]) => url === '/api/public/site').length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('shows a missing post without loading the home page', async () => {
+    const fetch = stubFetch({ ...SITE, postSlugs: {} });
+    renderAt('/posts/unknown', <PublicHostRoutes slug="docs" />);
+    expect(await screen.findByText(/page.*moved|page.*deleted/i)).toBeTruthy();
+    expect(fetch.mock.calls.some(([url]) => String(url).includes('/pages/p1'))).toBe(false);
   });
 
   it('keeps the site view mounted when moving between the home and a page, so only the page body changes', async () => {

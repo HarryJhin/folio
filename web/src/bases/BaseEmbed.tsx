@@ -27,6 +27,7 @@ export interface BaseEmbedProps {
   plainLinks?: boolean;
   /** 'publicBlock': the ```base block `source` of the public page `pageId`; 'publicPage': the public `.base` page `pageId` (no `source`). */
   run?: 'preview' | 'publicBlock' | 'publicPage';
+  blog?: boolean;
 }
 
 function runView(run: BaseEmbedProps['run'], space: string, source: string, pageId: string | undefined, window: { view?: string; limit: number }) {
@@ -37,7 +38,7 @@ function runView(run: BaseEmbedProps['run'], space: string, source: string, page
 
 const EMBED_ROWS = 50;
 
-export default function BaseEmbed({ source, space, pageId, pageHref, plainLinks, run = 'preview' }: BaseEmbedProps) {
+export default function BaseEmbed({ source, space, pageId, pageHref, plainLinks, blog, run = 'preview' }: BaseEmbedProps) {
   const { t } = useTranslation('bases');
   const maxRows = run === 'preview' ? Infinity : BASE_DEFAULT_LIMIT;
   const [view, setView] = useState<string | undefined>(undefined);
@@ -55,9 +56,9 @@ export default function BaseEmbed({ source, space, pageId, pageHref, plainLinks,
       cancelled = true;
     };
   }, [run, space, pageId, source, view, limit]);
-  const query = { isLoading: state.loading && !state.data, isError: state.failed, data: state.data };
+  const data = blog && (state.loading || state.failed) ? undefined : state.data;
+  const query = { isLoading: state.loading && !data, isError: state.failed };
   const href: PageHref = pageHref ?? ((id) => `/s/${space}/p/${id}`);
-  const data = query.data;
   return (
     <div className="folio-base-embed not-prose my-3 rounded-lg border border-neutral-200 p-2 dark:border-neutral-700" data-testid="base-embed">
       <div className="mb-2 flex flex-wrap items-center gap-1 text-xs text-neutral-500 dark:text-neutral-400">

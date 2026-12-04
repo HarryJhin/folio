@@ -5,6 +5,7 @@ import { officeFormat, type PageDoc, type PublicSiteInfo } from '@shared/contrac
 import { Markdown } from '../../markdown';
 import type { MarkdownPublicSite } from '../../markdown';
 import { api } from '../api';
+import { PublicPost } from './PublicPost';
 import { StaticBoardView } from '../routes/StaticBoardView';
 import { TablePageView } from '../routes/TablePageView';
 import { FormPageView } from '../routes/FormPageView';
@@ -23,17 +24,18 @@ const BaseEmbed = lazy(() => import('../../bases/BaseEmbed'));
  * the life of the page.
  */
 export function useMarkdownPublicSite(site: PublicSiteInfo): MarkdownPublicSite {
-  const { space, mode, instanceUrl } = site;
+  const { space, mode, instanceUrl, postSlugs } = site;
   return useMemo(() => {
-    const ref = { space, mode };
+    const ref = { space, mode, postSlugs };
     return {
       space,
+      blog: postSlugs !== undefined,
       pageUrl: (pageId: string) => publicPageUrl(ref, pageId),
       homeUrl: publicHomeUrl(ref),
       resolvePath: async (path: string) => (await api.resolvePublicPath(space, path)).id,
       instanceUrl,
     };
-  }, [space, mode, instanceUrl]);
+  }, [space, mode, instanceUrl, postSlugs]);
 }
 
 export interface PublicPageBodyProps {
@@ -94,7 +96,7 @@ export function PublicPageBody({ site, page }: PublicPageBodyProps) {
       <div className="mx-auto w-full max-w-5xl px-6 py-8">
         <h1 className="mb-4 text-2xl font-semibold text-neutral-900 dark:text-neutral-100">{page.title}</h1>
         <Suspense fallback={null}>
-          <BaseEmbed source="" space={page.space} pageId={page.id} run="publicPage" pageHref={markdownSite.pageUrl} />
+          <BaseEmbed source="" space={page.space} pageId={page.id} run="publicPage" pageHref={markdownSite.pageUrl} blog={markdownSite.blog} />
         </Suspense>
       </div>
     );
@@ -140,11 +142,11 @@ export function PublicPageBody({ site, page }: PublicPageBodyProps) {
     );
   }
 
+  const body = <Markdown markdown={page.markdown ?? ''} space={page.space} pagePath={page.path} pageId={page.id} publicSite={markdownSite} />;
   return (
     <>
       {page.cover && <img src={attachmentUrl(page.cover, { space: page.space, pageId: page.id, publicSite: site, origin: globalThis.location?.origin })} alt="" className="h-40 w-full object-cover sm:h-52" />}
-      {/* pageId resolves the page's [[wikilinks]] and embeds through the anonymous /links route; with `publicSite` set Markdown still shows no backlinks and no page tree. */}
-      <Markdown markdown={page.markdown ?? ''} space={page.space} pagePath={page.path} pageId={page.id} publicSite={markdownSite} />
+      {page.publicPost ? <PublicPost key={page.id} post={page.publicPost} lang={site.lang}>{body}</PublicPost> : body}
     </>
   );
 }

@@ -25,12 +25,14 @@ import {
   type SpaceVisibility,
 } from '../shared/contracts.js';
 import { restrictionChainSql } from './access/roleSql.js';
+import { blogAvailableSql } from './blogPublishing.js';
+import { visiblePagesSql } from './accessSql.js';
 import { isAgentPath } from './agentPath.js';
+import { isBlogSpace, publicPostSlugs } from './blogPublishing.js';
 import { assistantDisabled } from './assistant/providerFlags.js';
 import { query, queryOne } from './db/pool.js';
 import { isDemoMode } from './demo.js';
 import { badRequest, conflict, notFound } from './errors.js';
-import * as pageAccess from './pageAccess.js';
 import { publicUrlOrOrigin } from './publicUrl.js';
 import { readSiteCss, readSiteSettings, siteAssetUrl, statSiteAsset } from './spaceAppearance.js';
 import * as storage from './storage.js';
@@ -107,19 +109,13 @@ export async function getPublicSpace(slug: string): Promise<PublicSpace | undefi
 // ---------------------------------------------------------------------------
 
 /**
- * Ids of the pages of `slug` an anonymous visitor may read: every page except
- * restricted ones (a `page_access` row), `.agent/**` (both from
- * pageAccess.restrictedPageIds) and `_templates/`. Does NOT check that the
- * space is public — callers do (getPublicSpace). Like the signed-in tree, a
- * restriction is inherited: the children of a restricted page are not public
- * either (docs/spec-access.md §13).
+ * IDs of pages a public-site visitor may read through the shared list policy.
  */
 export async function publicReadablePageIds(slug: string): Promise<Set<string>> {
-  const [rows, restricted] = await Promise.all([
-    query<{ id: string; path: string }>('SELECT id, path FROM pages_index WHERE space_slug = $1', [slug]),
-    pageAccess.restrictedPageIds(slug),
-  ]);
-  return new Set(rows.filter((row) => !restricted.has(row.id) && !storage.isUnderTemplates(row.path)).map((row) => row.id));
+  const params: unknown[] = [];
+  const visible = visiblePagesSql('p', { kind: 'public', space: slug }, params);
+  const rows = await query<{ id: string }>(`SELECT p.id FROM pages_index p WHERE ${visible}`, params);
+  return new Set(rows.map((row) => row.id));
 }
 
 /**
@@ -131,14 +127,14 @@ export async function publicReadablePageIds(slug: string): Promise<Set<string>> 
  */
 export async function isPublicPage(page: { id: string; space: string; relPath: string }): Promise<boolean> {
   if (isAgentPath(page.relPath) || storage.isUnderTemplates(page.relPath)) return false;
-  const row = await queryOne<{ is_public: boolean; restricted: boolean }>(
-    `SELECT (sp.visibility = 'public') AS is_public,
-            EXISTS (SELECT 1 FROM (${restrictionChainSql('$1')}) r) AS restricted
-       FROM spaces sp
-      WHERE sp.slug = $2`,
+  const row = await queryOne(
+    `SELECT 1 FROM pages_index p JOIN spaces s ON s.slug = p.space_slug
+      WHERE p.id = $1 AND p.space_slug = $2 AND s.visibility = 'public'
+        AND NOT EXISTS (${restrictionChainSql('$1')})
+        AND ${blogAvailableSql('p')}`,
     [page.id, page.space],
   );
-  return Boolean(row?.is_public) && !row?.restricted;
+  return !!row;
 }
 
 /** The public page of `site` an unknown id used to mean (storage.findMovedPage: an id derived from its path), or undefined. */
@@ -187,6 +183,17 @@ const hostCache = new Map<string, HostCacheEntry>();
 /** Forget cached host -> space answers; called whenever visibility or the publish settings change. */
 export function invalidatePublicSiteCache(): void {
   hostCache.clear();
+}
+
+export async function isClosedBlogHost(hostHeader: string | undefined): Promise<boolean> {
+  const host = normalizeHost(hostHeader);
+  const space = process.env.FOLIO_BLOG_SPACE;
+  if (!space || !host || host === mainHost()) return false;
+  const blog = await getSpacePublicSettings(space);
+  if (!blog || blog.visibility === 'public') return false;
+  const domain = sitesDomain();
+  return blog.settings.domain === host ||
+    Boolean(domain && blog.settings.subdomain && host === `${blog.settings.subdomain}.${domain}`);
 }
 
 /**
@@ -276,8 +283,9 @@ export function isPathCanonical(record: Pick<PublicSpace, 'slug' | 'subdomain' |
 }
 
 /** Canonical URL of a page of the site (`pageId` null/undefined or the home page = the site root). */
-export function canonicalPageUrl(base: string, pageId: string | null | undefined, homePageId: string | null): string {
+export function canonicalPageUrl(base: string, pageId: string | null | undefined, homePageId: string | null, postSlug?: string): string {
   if (!pageId || pageId === homePageId) return /^[a-z]+:\/\/[^/]+$/i.test(base) ? `${base}/` : base;
+  if (postSlug) return `${base}/posts/${encodeURIComponent(postSlug)}`;
   return `${base}/p/${encodeURIComponent(pageId)}`;
 }
 
@@ -356,6 +364,7 @@ export async function buildPublicSiteInfo(record: PublicSpace, mode: PublicSiteI
   };
   return {
     space: record.slug,
+    ...(isBlogSpace(record.slug) ? { postSlugs: await publicPostSlugs(record.slug) } : {}),
     name: record.name,
     allowDownload: record.allowDownload,
     allowAssistant: record.allowAssistant,

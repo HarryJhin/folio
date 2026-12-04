@@ -1,0 +1,81 @@
+.folio-post-date {
+  margin: -.5rem 0 1rem;
+  color: var(--md-fg-muted);
+  font-size: .875rem;
+}
+
+.folio-markdown details.folio-post-toc {
+  border: 0;
+  padding: 0;
+  margin: 0 0 1.5rem;
+  color: var(--md-fg-muted);
+  font-size: .875rem;
+}
+.folio-post-toc summary {
+  cursor: pointer;
+  width: fit-content;
+  min-height: 2.75rem;
+  padding-block: .4rem;
+}
+.folio-post-toc nav {
+  display: grid;
+  gap: .15rem;
+  padding: .3rem .1rem;
+  scroll-target-group: auto;
+}
+.folio-markdown .folio-post-toc a {
+  display: block;
+  padding: .35rem .65rem;
+  color: inherit;
+  line-height: 1.35;
+  text-decoration: none;
+}
+.folio-markdown .folio-post-toc a[data-level="H3"] { padding-inline-start: 1.55rem; }
+.folio-markdown .folio-post-toc a:is([aria-current], :target-current) { color: var(--md-fg); font-weight: 650; }
+.folio-markdown .folio-post-toc a:hover { text-decoration: underline; }
+.folio-post-toc-marks { display: none; }
+
+@media (min-width: 1100px) {
+  .folio-markdown details.folio-post-toc {
+    position: fixed;
+    inset-inline-end: .75rem;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 20;
+    margin: 0;
+  }
+  .folio-markdown details.folio-post-toc summary { display: block; min-height: 0; margin: 0; padding: .6rem; }
+  .folio-markdown .folio-post-toc summary::before { content: none; }
+  .folio-post-toc summary::-webkit-details-marker { display: none; }
+  .folio-post-toc-label { display: none; }
+  .folio-post-toc-marks {
+    display: flex;
+    max-height: 55vh;
+    overflow: hidden;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: .375rem;
+  }
+  .folio-post-toc-marks span { width: 1rem; height: 2px; flex-shrink: 0; background: color-mix(in srgb, var(--md-fg-muted) 65%, var(--md-border)); }
+  .folio-post-toc-marks span[data-level="H3"] { width: .65rem; }
+  .folio-post-toc-marks span[data-current="true"] { background: var(--md-fg); }
+  .folio-post-toc nav {
+    position: absolute;
+    inset-inline-end: 100%;
+    top: 50%;
+    transform: translateY(-50%);
+    width: min(19rem, 30vw);
+    max-height: 65vh;
+    overflow: auto;
+    padding: .5rem;
+    border: 1px solid var(--md-border);
+    border-radius: .5rem;
+    background: white;
+    box-shadow: 0 .25rem 1.2rem rgb(0 0 0 / 12%);
+  }
+  html[data-theme='dark'] .folio-post-toc nav { background: #211d1b; }
+  @media (prefers-color-scheme: dark) {
+    html:not([data-theme='light']) .folio-post-toc nav { background: #211d1b; }
+  }
+}
+@media print { .folio-post-toc { display: none; } }

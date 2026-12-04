@@ -26,11 +26,12 @@ import { assembleMarkdown, loadAssembleLookups, type AssembleLookups } from './e
 import { MAX_EXPORT_PAGES } from './export/limits.js';
 import { singlePage } from './export/collect.js';
 import { llmsEnabled, llmsTxtUrl, markdownPageUrl, MARKDOWN_KINDS } from './publicLlmsLinks.js';
+import { isBlogSpace, publicPostSlugs } from './blogPublishing.js';
+import { resolvePublicPageAddress, type PublicPageAddress } from './publicPageAddress.js';
 import { pageSeoFields } from './publicSiteMeta.js';
 import {
   canonicalPageUrl,
   canonicalSiteBase,
-  findPublicMovedPage,
   getPublicSpace,
   publicRootPageId,
   publicReadablePageIds,
@@ -69,14 +70,15 @@ interface SiteContext {
   origin: string;
   homePageId: string | null;
   readable: Set<string>;
+  postSlugs: Record<string, string>;
 }
 
 async function siteContext(record: PublicSpace, originFallback: string): Promise<SiteContext | null> {
   const site = await readSiteSettings(record.slug).catch(() => ({}) as SiteSettings);
   if (!llmsEnabled(record, site)) return null;
   const base = canonicalSiteBase(record, originFallback);
-  const [homePageId, readable] = await Promise.all([publicRootPageId(record.slug), publicReadablePageIds(record.slug)]);
-  return { record, site, base, origin: new URL(base).origin, homePageId, readable };
+  const [homePageId, readable, postSlugs] = await Promise.all([publicRootPageId(record.slug), publicReadablePageIds(record.slug), isBlogSpace(record.slug) ? publicPostSlugs(record.slug) : {}]);
+  return { record, site, base, origin: new URL(base).origin, homePageId, readable, postSlugs };
 }
 
 /** Description of a page for the index: its front matter `description`, else its first prose paragraph (llmsDescription.ts), never the title again. */
@@ -181,7 +183,7 @@ export async function llmsTxt(record: PublicSpace, originFallback: string): Prom
   for (const section of sectionsOf(pages, 'Pages')) {
     lines.push(`## ${linkText(section.title)}`, '');
     for (const page of section.pages) {
-      const url = markdownPageUrl(ctx.base, page.entry.id, ctx.homePageId);
+      const url = markdownPageUrl(ctx.base, page.entry.id, ctx.homePageId, ctx.postSlugs[page.entry.id]);
       lines.push(`- [${linkText(page.title)}](${url})${page.description ? `: ${page.description}` : ''}`);
     }
     lines.push('');
@@ -199,7 +201,7 @@ export interface LlmsFull {
 function pageLinker(ctx: SiteContext): (pageId: string, fragment: string) => string | undefined {
   return (pageId, fragment) => {
     if (!ctx.readable.has(pageId)) return undefined;
-    return `${markdownPageUrl(ctx.base, pageId, ctx.homePageId)}${fragment}`;
+    return `${markdownPageUrl(ctx.base, pageId, ctx.homePageId, ctx.postSlugs[pageId])}${fragment}`;
   };
 }
 
@@ -233,7 +235,7 @@ export async function llmsFullTxt(record: PublicSpace, originFallback: string): 
   for (const page of pages) {
     if (included >= MAX_EXPORT_PAGES) break;
     const markdown = withoutLeadingTitle(await markdownOf(ctx, page.entry, lookups), page.title).trim();
-    const url = canonicalPageUrl(ctx.base, page.entry.id, ctx.homePageId);
+    const url = canonicalPageUrl(ctx.base, page.entry.id, ctx.homePageId, ctx.postSlugs[page.entry.id]);
     const block = `# ${page.title}\n\nURL: ${url}\n\n${markdown}`;
     const cost = Buffer.byteLength(block, 'utf8');
     // The first page always goes in whole; after it, a page that does not fit ends the file.
@@ -273,10 +275,15 @@ export function registerPublicLlmsRoutes(app: FastifyInstance): void {
   function route(suffix: string, handler: (request: FastifyRequest, record: PublicSpace) => Promise<{ body: string; type: string; cache: string; truncated?: boolean } | { redirect: string }>): void {
     const serve = async (request: FastifyRequest, reply: FastifyReply) => {
       const record = await siteOf(request);
+      const blog = isBlogSpace(record.slug);
+      if (blog) reply.header('Cache-Control', 'no-store');
       const out = await handler(request, record);
-      if ('redirect' in out) return reply.redirect(out.redirect, 301);
+      if ('redirect' in out) {
+        const queryIndex = request.url.indexOf('?');
+        return reply.redirect(out.redirect + (queryIndex < 0 ? '' : request.url.slice(queryIndex)), 301);
+      }
       if (out.truncated) reply.header('X-Folio-Llms-Truncated', 'true');
-      return reply.header('Cache-Control', out.cache).type(out.type).send(out.body);
+      return reply.header('Cache-Control', blog ? 'no-store' : out.cache).type(out.type).send(out.body);
     };
     app.get(suffix, serve);
     app.get(`${PUBLIC_SITE_PATH_PREFIX}/:slug${suffix}`, serve);
@@ -300,15 +307,18 @@ export function registerPublicLlmsRoutes(app: FastifyInstance): void {
     return { body, type: 'text/markdown; charset=utf-8', cache: 'public, max-age=60' };
   });
 
-  route('/p/:id.md', async (request, record) => {
-    const { id } = request.params as { id: string };
-    const body = await pageMarkdown(record, id, requestOrigin(request));
-    if (body === null) {
-      // An id the page used to have: the same address with the current one, permanently.
-      const moved = await findPublicMovedPage(record, id);
-      if (moved) return { redirect: request.url.split('?')[0].replace(/\/p\/[^/]+$/, `/p/${encodeURIComponent(moved.id)}.md`) };
-      throw notFound('page');
+  async function servePage(request: FastifyRequest, record: PublicSpace, address: PublicPageAddress) {
+    const resolved = await resolvePublicPageAddress(record, address);
+    if (!resolved) throw notFound('page');
+    const ctx = await siteContext(record, requestOrigin(request));
+    if (!ctx || !ctx.readable.has(resolved.entry.id) || !MARKDOWN_KINDS.has(resolved.entry.kind)) throw notFound('page');
+    if (resolved.moved) {
+      const requestBase = (request.params as { slug?: string }).slug ? `${PUBLIC_SITE_PATH_PREFIX}/${encodeURIComponent(record.slug)}` : '';
+      return { redirect: markdownPageUrl(requestBase, resolved.entry.id, null, resolved.postSlug) };
     }
-    return { body, type: 'text/markdown; charset=utf-8', cache: 'public, max-age=60' };
-  });
+    return { body: await markdownOf(ctx, resolved.entry), type: 'text/markdown; charset=utf-8', cache: 'public, max-age=60' };
+  }
+
+  route('/p/:id.md', (request, record) => servePage(request, record, { kind: 'page', id: (request.params as { id: string }).id }));
+  route('/posts/:post.md', (request, record) => servePage(request, record, { kind: 'post', slug: (request.params as { post: string }).post }));
 }

@@ -63,14 +63,14 @@ async function load(url: string): Promise<EmbedState> {
 }
 
 /** One request per embed per half minute: a re-render of the page (a language switch, a late wikilink answer) redraws its embeds without asking again. */
-function fetchEmbed(url: string): Promise<EmbedState> {
+function fetchEmbed(url: string, blog = false): Promise<EmbedState> {
   const hit = cache.get(url);
-  if (hit && Date.now() - hit.at < TTL_MS) return Promise.resolve(hit.state);
+  if (!blog && hit && Date.now() - hit.at < TTL_MS) return Promise.resolve(hit.state);
   const pending = inflight.get(url);
   if (pending) return pending;
   const request = load(url)
     .then((state) => {
-      if (state.status === 'ready') cache.set(url, { at: Date.now(), state });
+      if (!blog && state.status === 'ready') cache.set(url, { at: Date.now(), state });
       return state;
     })
     .finally(() => {
@@ -91,25 +91,27 @@ export function EmbedView({ pageId, fragment, label, depth, chain, publicSite }:
   const cycle = chain.includes(pageId);
   const tooDeep = depth > EMBED_MAX_DEPTH;
   const publicSpace = publicSite?.space;
+  const blog = publicSite?.blog;
   const url = embedUrl(pageId, fragment, depth, publicSpace);
   // One stable object per (depth, chain): <Markdown> keeps its rendered output while its props are the same.
   const chainKey = chain.join('|');
   const nested = useMemo(() => ({ depth, chain: [...chain, pageId] }), [depth, chainKey, pageId]);
   const [state, setState] = useState<EmbedState>(() => {
-    const hit = cache.get(url);
+    const hit = !blog && cache.get(url);
     return hit ? hit.state : { status: 'loading' };
   });
 
   useEffect(() => {
     if (cycle || tooDeep) return;
     let cancelled = false;
-    void fetchEmbed(url).then((next) => {
+    if (blog) setState({ status: 'loading' });
+    void fetchEmbed(url, blog).then((next) => {
       if (!cancelled) setState(next);
     });
     return () => {
       cancelled = true;
     };
-  }, [url, cycle, tooDeep]);
+  }, [url, cycle, tooDeep, blog]);
 
   if (cycle) return <p className="folio-embed__note">{t('embed.cycle', { title: label })}</p>;
   if (tooDeep) return <p className="folio-embed__note">{t('embed.depth', { max: EMBED_MAX_DEPTH })}</p>;

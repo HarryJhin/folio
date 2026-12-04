@@ -46,6 +46,13 @@ export async function runMigrations(pool: Pool): Promise<{ applied: string[] }> 
       await client.query('BEGIN');
       try {
         await client.query(sql);
+        if (file === '069_blog_publication.sql') {
+          const { notClosedSql } = await import('../server/access/roleSql.js');
+          await client.query(`CREATE VIEW blog_open_pages AS SELECT p.id,p.space_slug FROM pages_index p
+            JOIN spaces s ON p.space_slug=s.slug AND s.visibility='public'
+            WHERE p.kind='doc' AND split_part(p.path,'/',1) NOT IN ('.agent','_templates')
+            AND ${notClosedSql('p.id')}`);
+        }
         if (file === '067_asset_uploaders.sql') {
           const { backfillAssetGrants } = await import('./backfillAssetGrants.js');
           await backfillAssetGrants(client);

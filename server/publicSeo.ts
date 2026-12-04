@@ -20,6 +20,7 @@
  */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { PUBLIC_SITE_PATH_PREFIX } from '../shared/contracts.js';
+import { isBlogSpace, publicPostSlugs } from './blogPublishing.js';
 import { isAgentPath } from './agentPath.js';
 import { query } from './db/pool.js';
 import { isDemoMode } from './demo.js';
@@ -93,11 +94,12 @@ interface SitemapRow {
 export async function sitemapXml(record: PublicSpace, originFallback: string): Promise<string | null> {
   if (!siteIndexable(record)) return null;
   const base = canonicalSiteBase(record, originFallback);
-  const [rows, readable, homePageId, landing] = await Promise.all([
+  const [rows, readable, homePageId, landing, postSlugs] = await Promise.all([
     query<SitemapRow>('SELECT id, path, kind, updated_at FROM pages_index WHERE space_slug = $1 ORDER BY path', [record.slug]),
     publicReadablePageIds(record.slug),
     publicRootPageId(record.slug),
     publicLanding(record.slug),
+    isBlogSpace(record.slug) ? publicPostSlugs(record.slug) : undefined,
   ]);
   const contentDir = storage.getSpaceDir(record.slug);
   const urls: Array<{ loc: string; lastmod: string; home: boolean }> = [];
@@ -107,7 +109,7 @@ export async function sitemapXml(record: PublicSpace, originFallback: string): P
     if (fields.unlisted) continue;
     const updated = new Date(row.updated_at);
     urls.push({
-      loc: canonicalPageUrl(base, row.id, homePageId),
+      loc: canonicalPageUrl(base, row.id, homePageId, postSlugs?.[row.id]),
       lastmod: Number.isNaN(updated.getTime()) ? '' : updated.toISOString(),
       home: row.id === homePageId,
     });
@@ -141,8 +143,9 @@ export function registerPublicSeoRoutes(app: FastifyInstance): void {
   app.get('/sitemap.xml', async (request, reply) => {
     const site = await resolvePublicSiteByHost(request.hostname);
     const xml = site ? await sitemapXml(site, requestOrigin(request)) : await sitemapIndexXml(requestOrigin(request));
+    reply.header('Cache-Control', site && isBlogSpace(site.slug) ? 'no-store' : 'public, max-age=300');
     if (!xml) throw notFound('sitemap');
-    return reply.header('Cache-Control', 'public, max-age=300').type('application/xml; charset=utf-8').send(xml);
+    return reply.type('application/xml; charset=utf-8').send(xml);
   });
 
   app.get(`${PUBLIC_SITE_PATH_PREFIX}/:slug/sitemap.xml`, async (request, reply) => {
@@ -150,7 +153,8 @@ export function registerPublicSeoRoutes(app: FastifyInstance): void {
     const site = await getPublicSpace(slug);
     if (!site) throw notFound('sitemap');
     const xml = await sitemapXml(site, requestOrigin(request));
+    reply.header('Cache-Control', site && isBlogSpace(site.slug) ? 'no-store' : 'public, max-age=300');
     if (!xml) throw notFound('sitemap');
-    return reply.header('Cache-Control', 'public, max-age=300').type('application/xml; charset=utf-8').send(xml);
+    return reply.type('application/xml; charset=utf-8').send(xml);
   });
 }

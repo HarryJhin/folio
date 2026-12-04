@@ -122,7 +122,7 @@ const WIKILINK_RETRY_MS = 1500;
  * The page's wikilinks, resolved through its metadata (wikilinks.ts). One
  * request per page containing link syntax, using the caller's access scope.
  */
-function useWikilinkContext(pageId: string | undefined, publicSpace: string | undefined, shareToken: string | undefined, enabled: boolean, retry: number): WikilinkContext {
+function useWikilinkContext(pageId: string | undefined, publicSpace: string | undefined, shareToken: string | undefined, enabled: boolean, retry: number, blog = false): WikilinkContext {
   const active = enabled && Boolean(pageId);
   const key = JSON.stringify([pageId, publicSpace, shareToken]);
   const [answer, setAnswer] = useState<{ key: string; context: WikilinkContext }>();
@@ -142,9 +142,9 @@ function useWikilinkContext(pageId: string | undefined, publicSpace: string | un
   return useMemo(() => {
     if (!active || !pageId) return WIKILINKS_UNAVAILABLE;
     if (answer?.key === key) return answer.context;
-    const cached = cachedPageLinks(pageId, publicSpace, shareToken);
+    const cached = !blog && cachedPageLinks(pageId, publicSpace, shareToken);
     return cached ? wikilinkContextFromLinks(cached) : WIKILINKS_PENDING;
-  }, [active, pageId, key, answer, publicSpace, shareToken]);
+  }, [active, pageId, key, answer, publicSpace, shareToken, blog]);
 }
 
 /** The element a `#fragment` of this page points at: a heading by its slug, a block by its id (`^id`, any case). */
@@ -157,7 +157,13 @@ function findAnchor(root: HTMLElement, hash: string): HTMLElement | null {
   }
   if (!fragment) return null;
   const doc = root.ownerDocument;
-  if (!fragment.startsWith('^')) return doc.getElementById(HEADING_ID_PREFIX + fragment);
+  if (!fragment.startsWith('^')) {
+    if (fragment.startsWith(HEADING_ID_PREFIX)) {
+      const renderedHeading = doc.getElementById(fragment);
+      if (renderedHeading && root.contains(renderedHeading)) return renderedHeading;
+    }
+    return doc.getElementById(HEADING_ID_PREFIX + fragment);
+  }
   const wanted = (HEADING_ID_PREFIX + fragment).toLowerCase();
   for (const el of Array.from(root.querySelectorAll<HTMLElement>('[id^="user-content-^"]'))) {
     if (el.id.toLowerCase() === wanted) return el;
@@ -215,7 +221,7 @@ export function Markdown({ markdown, space, pagePath, pageId, shareLinksPageId, 
   const [wikilinkRetry, setWikilinkRetry] = useState(0);
   // Wiki links, inline Markdown links and reference definitions may all use the page's index.
   const hasLinks = markdown.includes('[[') || markdown.includes('![') || /\][(\[:]/.test(markdown);
-  const wikilinks = useWikilinkContext(shareToken ? shareLinksPageId : pageId, publicSite?.space, shareToken, hasLinks, wikilinkRetry);
+  const wikilinks = useWikilinkContext(shareToken ? shareLinksPageId : pageId, publicSite?.space, shareToken, hasLinks, wikilinkRetry, publicSite?.blog);
   const [embedHosts, setEmbedHosts] = useState<EmbedHost[]>([]);
   // A click on a link to a page that does not exist: what it would create.
   const [offer, setOffer] = useState<{ name: string; target: WikilinkCreateTarget | null } | null>(null);
@@ -677,7 +683,7 @@ export function Markdown({ markdown, space, pagePath, pageId, shareLinksPageId, 
               <p className="text-sm text-neutral-400 dark:text-neutral-500">{t('base.unavailable')}</p>
             ) : (
               <Suspense fallback={null}>
-                <BaseEmbed source={segment.code} space={space} pageId={pageId} {...(publicSite ? { run: 'publicBlock' as const, pageHref: publicSite.pageUrl } : {})} />
+                <BaseEmbed source={segment.code} space={space} pageId={pageId} {...(publicSite ? { run: 'publicBlock' as const, pageHref: publicSite.pageUrl, blog: publicSite.blog } : {})} />
               </Suspense>
             )}
           </div>

@@ -22,6 +22,7 @@ import { readFileSync, renameSync } from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { PoolClient } from 'pg';
+import { indexBlogSource, isBlogSpace, type BlogFields } from './blogPublishing.js';
 import * as matterNS from 'gray-matter';
 import { ulid } from 'ulidx';
 import type { CanvasDocument, CreatePageBody, FormDoc, PageKind, PageMeta, PageStatus, SpaceAssetMode, SpaceFirstView, SpaceGitStatus, SpaceInfo, SpaceVisibility, TableColumn, TableDoc, TableView, TemplateListItem, TreeNode } from '../shared/contracts.js';
@@ -104,6 +105,7 @@ export interface PageIndexEntry {
    * back from the database into an entry.
    */
   frontmatter?: Record<string, unknown>;
+  blogFields?: BlogFields;
   /** A canvas page's parsed document — set only by indexCanvasFile during a scan, for the page index (its links and tags). */
   canvasDoc?: CanvasDocument;
   /** Owner / verified / review_by as the index row holds them - set by rowToEntry only, for toPageMeta's verification state. */
@@ -768,8 +770,8 @@ async function upsertPagesIndexRow(entry: PageIndexEntry, fileMtime: Date, fileS
   // and forth on every scan, and a write through it landed in the other space's
   // file. Moving across spaces is allowed only once the holder's file is gone
   // (adoptAcrossSpaces below) — a file carried from one space to the other.
-  const sql = `INSERT INTO pages_index (id, space_slug, path, kind, title, sort_order, status, icon, cover, updated_at, plain_text, is_index, file_mtime, file_size, tsv)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,
+  const sql = `INSERT INTO pages_index (id, space_slug, path, kind, title, sort_order, status, icon, cover, updated_at, plain_text, is_index, file_mtime, file_size, blog_fields, tsv)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$17::jsonb,
        setweight(to_tsvector('simple', unaccent($5)), 'A') ||
        setweight(to_tsvector('simple', unaccent(coalesce($15, ''))), 'B'))
      ON CONFLICT (id) DO UPDATE SET
@@ -777,7 +779,7 @@ async function upsertPagesIndexRow(entry: PageIndexEntry, fileMtime: Date, fileS
        title = EXCLUDED.title, sort_order = EXCLUDED.sort_order, status = EXCLUDED.status,
        icon = EXCLUDED.icon, cover = EXCLUDED.cover,
        updated_at = EXCLUDED.updated_at, plain_text = EXCLUDED.plain_text, is_index = EXCLUDED.is_index,
-       file_mtime = EXCLUDED.file_mtime, file_size = EXCLUDED.file_size, tsv = EXCLUDED.tsv
+       file_mtime = EXCLUDED.file_mtime, file_size = EXCLUDED.file_size, blog_fields = EXCLUDED.blog_fields, tsv = EXCLUDED.tsv
      WHERE pages_index.space_slug = EXCLUDED.space_slug OR $16::boolean
      RETURNING id`;
   const params = [
@@ -797,6 +799,7 @@ async function upsertPagesIndexRow(entry: PageIndexEntry, fileMtime: Date, fileS
     fileSize,
     plainText === null ? null : capForTsvector(plainText),
     false,
+    entry.blogFields === undefined ? null : JSON.stringify(entry.blogFields),
   ];
   const upsert = async (exec: (values: unknown[]) => Promise<unknown[]>): Promise<void> => {
     if ((await exec(params)).length > 0) return;
@@ -973,16 +976,19 @@ function unparseableDocId(space: string, relPath: string): string {
 async function fileIdIsOwn(fileId: string, space: string, relPath: string): Promise<boolean> {
   const atPath = await getEntryIdByExactPath(space, relPath);
   if (atPath) return atPath === fileId;
+  if (isLightFootprintSpace(space) && await retiredBlogIdentity(space, fileId)) return false;
   return adoptAcrossSpaces(fileId);
 }
 
 async function indexDocFile(space: string, relPath: string, abs: string, mtime: Date, isIndex: boolean, size: number): Promise<PageIndexEntry | null> {
-  let raw: string;
+  let file: Buffer;
   try {
-    raw = await fs.readFile(abs, 'utf8');
+    file = await fs.readFile(abs);
   } catch {
     return null;
   }
+  const raw = file.toString('utf8');
+  const blogFields = isBlogSpace(space) ? indexBlogSource(file) : undefined;
   // gray-matter THROWS on YAML it can't parse — and hand-written frontmatter
   // breaks it all the time (`title: Fix: login` is an "incomplete explicit
   // mapping pair"; an unclosed quote runs off the end of the stream). Unguarded,
@@ -1000,13 +1006,23 @@ async function indexDocFile(space: string, relPath: string, abs: string, mtime: 
   // stays put.
   let parsed: matterNS.GrayMatterFile<string>;
   try {
-    parsed = matter(raw);
+    parsed = blogFields ? matter(raw, {}) : matter(raw);
   } catch (err) {
     // eslint-disable-next-line no-console
     console.warn(`[scan] ${space}/${relPath}: unreadable frontmatter, indexing as plain text:`, err instanceof Error ? err.message.split('\n')[0] : err);
+    const fallback = unparseableDocId(space, relPath);
+    let id: string;
+    if (blogFields && isLightFootprintSpace(space)) {
+      id = await resolveIndexOnlyId('doc', space, relPath, abs, size, blogFields.sourceHash);
+    } else {
+      const claimed = takeIdClaim(abs);
+      const current = !claimed && blogFields ? await getEntryIdByExactPath(space, relPath) : undefined;
+      id = claimed ?? current ?? (
+        blogFields && await retiredBlogIdentity(space, fallback) ? await freePathId('doc', space, relPath) : fallback
+      );
+    }
     return {
-      // A Folio move claimed the id it had (claimIdsForMove): keep it rather than re-deriving from the new path.
-      id: takeIdClaim(abs) ?? unparseableDocId(space, relPath),
+      id,
       space,
       relPath,
       absPath: abs,
@@ -1023,6 +1039,7 @@ async function indexDocFile(space: string, relPath: string, abs: string, mtime: 
       updatedAt: mtime.toISOString(),
       body: raw,
       frontmatter: {},
+      blogFields: blogFields && { ...blogFields, issue: 'date' },
     };
   }
   const fileId = typeof parsed.data.id === 'string' && parsed.data.id ? (parsed.data.id as string) : null;
@@ -1039,7 +1056,7 @@ async function indexDocFile(space: string, relPath: string, abs: string, mtime: 
   } else if (fileId || isLightFootprintSpace(space)) {
     // Light footprint: the id lives in pages_index only, never in the file.
     // So does the id of a file whose `id:` another page holds (fileIdIsOwn).
-    id = await resolveIndexOnlyId('doc', space, relPath, abs, size);
+    id = await resolveIndexOnlyId('doc', space, relPath, abs, size, isLightFootprintSpace(space) ? blogFields?.sourceHash : undefined);
   } else {
     // No id in the file: the Folio operation that put it here (a claim), else the page already indexed at this path
     // (its id was stripped from the file), else an id derived from space + path - never a random one, so a rebuilt
@@ -1065,6 +1082,7 @@ async function indexDocFile(space: string, relPath: string, abs: string, mtime: 
     updatedAt: mtime.toISOString(),
     body,
     frontmatter: parsed.data as Record<string, unknown>,
+    blogFields,
   };
 }
 
@@ -1151,11 +1169,16 @@ function pathIdFor(kind: IndexOnlyKind, space: string, relPath: string, attempt:
   return `${kind}-${createHash('sha1').update(seed).digest('hex').slice(0, 24)}`;
 }
 
+async function retiredBlogIdentity(space: string, id: string): Promise<boolean> {
+  return !!await queryOne('SELECT 1 FROM blog_retired_pages WHERE space_slug = $1 AND page_id = $2', [space, id]);
+}
+
 /** A deleted page still owns its id while it can be restored. */
 async function canAssignDerivedId(id: string, space: string, relPath: string): Promise<boolean> {
   const row = await queryOne<{ available: boolean }>(
     `SELECT COALESCE((SELECT space_slug = $2 AND path = $3 FROM pages_index WHERE id = $1),
-        NOT EXISTS (SELECT FROM trash_items WHERE space_slug = $2 AND
+        NOT EXISTS (SELECT FROM blog_retired_pages WHERE space_slug = $2 AND page_id = $1)
+        AND NOT EXISTS (SELECT FROM trash_items WHERE space_slug = $2 AND
           (page_id = $1 OR payload->'ids' @> jsonb_build_array(jsonb_build_object('pageId', $1::text))))) AS available`,
     [id, space, relPath],
   );
@@ -1256,13 +1279,14 @@ export async function findMovedPage(space: string, oldId: string): Promise<PageI
     derivedIdCache.set(space, cached);
   }
   const id = cached.map.get(oldId);
-  return id && id !== oldId ? getEntry(id) : undefined;
+  if (!id || id === oldId || await retiredBlogIdentity(space, oldId)) return undefined;
+  return getEntry(id);
 }
 
 const DERIVED_ID_TTL_MS = 30_000;
 const derivedIdCache = new Map<string, { at: number; map: Map<string, string> }>();
 
-async function resolveIndexOnlyId(kind: IndexOnlyKind, space: string, relPath: string, abs: string, size: number): Promise<string> {
+async function resolveIndexOnlyId(kind: IndexOnlyKind, space: string, relPath: string, abs: string, size: number, sourceHash?: string): Promise<string> {
   const claimed = takeIdClaim(abs);
   if (claimed) return claimed;
   const byPath = await getEntryIdByExactPath(space, relPath);
@@ -1272,18 +1296,21 @@ async function resolveIndexOnlyId(kind: IndexOnlyKind, space: string, relPath: s
   const taken = indexOnlyOrphanClaims.get(space) ?? new Set<string>();
   indexOnlyOrphanClaims.set(space, taken);
   const candidates = await query<{ id: string; path: string }>(
-    'SELECT id, path FROM pages_index WHERE space_slug = $1 AND kind = $2 AND file_size = $3',
-    [space, kind, size],
+    sourceHash
+      ? "SELECT id, path FROM pages_index WHERE space_slug = $1 AND kind = $2 AND blog_fields->>'sourceHash' = $3"
+      : 'SELECT id, path FROM pages_index WHERE space_slug = $1 AND kind = $2 AND file_size = $3',
+    [space, kind, sourceHash ?? size],
   );
+  let matched: string | undefined;
   for (const candidate of candidates) {
-    if (taken.has(candidate.id)) continue;
-    const stillThere = await fs.access(path.join(root, candidate.path)).then(
-      () => true,
-      () => false,
-    );
-    if (stillThere) continue;
-    taken.add(candidate.id);
-    return candidate.id;
+    if (taken.has(candidate.id) || await pathExists(path.join(root, candidate.path))) continue;
+    if (matched) return freePathId(kind, space, relPath);
+    matched = candidate.id;
+    if (!sourceHash) break;
+  }
+  if (matched) {
+    taken.add(matched);
+    return matched;
   }
   return freePathId(kind, space, relPath);
 }
@@ -1884,13 +1911,13 @@ async function scanSpaceImpl(space: string, onProgress?: (progress: ScanProgress
   const ignoredAtRoot = compileScanIgnore(scanIgnoreRow?.scan_ignore);
   if (scope && !scopeIsWalkable(scope, ignoredAtRoot)) throw new ScanScopeRefused();
 
-  const existingRows = await query<{ path: string; file_mtime: string | null; file_size: string | null; kind: string; title: string; meta_version: number }>(
+  const existingRows = await query<{ path: string; file_mtime: string | null; file_size: string | null; kind: string; title: string; meta_version: number; blog_indexed: boolean }>(
     scope
-      ? `SELECT path, file_mtime, file_size, kind, title, meta_version FROM pages_index p
+      ? `SELECT path, file_mtime, file_size, kind, title, meta_version, blog_fields->>'sourceHash' IS NOT NULL AS blog_indexed FROM pages_index p
           WHERE space_slug = $1
             AND (path = ANY($2::text[])
                  OR EXISTS (SELECT 1 FROM unnest($3::text[]) d WHERE p.path COLLATE "C" >= d || '/' AND p.path COLLATE "C" < d || '0'))`
-      : 'SELECT path, file_mtime, file_size, kind, title, meta_version FROM pages_index WHERE space_slug = $1',
+      : "SELECT path, file_mtime, file_size, kind, title, meta_version, blog_fields->>'sourceHash' IS NOT NULL AS blog_indexed FROM pages_index WHERE space_slug = $1",
     scope ? [space, [...(scope.files ?? [])], [...(scope.dirs ?? [])]] : [space],
   );
   const existingByPath = new Map(existingRows.map((r) => [r.path, r]));
@@ -2003,7 +2030,7 @@ async function scanSpaceImpl(space: string, onProgress?: (progress: ScanProgress
     // after migration 042) is read again even though its bytes did not change, so new metadata reaches old rows.
     // Every kind has metadata now: a document's headings / tags / links, a table's or form's own properties
     // (front matter), a board's / file's sidecar properties — a table that kept its fast path would never get its tags.
-    const metaStale = existing !== undefined && Number(existing.meta_version) < INDEX_META_VERSION;
+    const metaStale = existing !== undefined && (Number(existing.meta_version) < INDEX_META_VERSION || (isMd && isBlogSpace(space) && !existing.blog_indexed));
     const unchanged =
       existing &&
       existing.file_mtime &&
@@ -2227,12 +2254,17 @@ async function scanSpaceImpl(space: string, onProgress?: (progress: ScanProgress
   // Paths whose page went away (or moved: its row now carries the new path): links that meant them are re-resolved.
   // (A scoped scan has not seen the rest of the space, so it removes nothing.)
   const removedPaths = scope ? [] : existingRows.map((r) => r.path).filter((p) => !stillPresent.has(p));
-  if (scope) {
-    // nothing to clean up
-  } else if (stillPresent.size > 0) {
-    await query('DELETE FROM pages_index WHERE space_slug = $1 AND NOT (path = ANY($2::text[]))', [space, [...stillPresent]]);
-  } else {
-    await query('DELETE FROM pages_index WHERE space_slug = $1', [space]);
+  if (!scope) {
+    await query(
+      `WITH removed AS (
+         DELETE FROM pages_index WHERE space_slug = $1 AND NOT (path = ANY($2::text[]))
+         RETURNING id, kind, space_slug
+       )
+       INSERT INTO blog_retired_pages(space_slug, page_id)
+       SELECT r.space_slug, r.id FROM removed r JOIN blog_settings s ON s.space_slug = r.space_slug
+       WHERE r.kind = 'doc' ON CONFLICT DO NOTHING`,
+      [space, [...stillPresent]],
+    );
   }
 
   // The files index (wave 3), before the resolution below: a file that appeared resolves the links waiting for it,
@@ -3063,7 +3095,9 @@ export async function createPage(body: CreatePageBody, initial?: CreatePageIniti
     // then finds the page and is answered as a replay) instead of a second file
     // stamped with the same id.
     let id = body.id ?? ulid();
-    if (body.id && (await getEntry(body.id))) throw conflict('a page with this id already exists');
+    if (body.id && ((await getEntry(body.id)) || await retiredBlogIdentity(body.space, body.id))) {
+      throw conflict('a page with this id already exists');
+    }
     // FOLIO_STABLE_IDS: a page the client did not name itself gets the id of its path (see "Stable page ids").
     const idAtPath = async (rel: string): Promise<void> => {
       if (!body.id) id = await newPageIdAt(body.space, rel);
@@ -3761,15 +3795,18 @@ export async function connectSpaceToRepo(
 export async function patchEntryContent(entry: PageIndexEntry, newBody: string): Promise<PageMeta> {
   // A doc's front matter lives in the file only (never in the body or the CRDT): read once, for the title
   // fallback and for the page index.
-  const frontmatter = entry.kind === 'doc' ? await readFrontmatterData(entry.absPath) : undefined;
+  const file = entry.kind === 'doc' ? await fs.readFile(entry.absPath).catch(() => undefined) : undefined;
+  const frontmatter = file === undefined ? undefined : readFrontmatterData(file.toString('utf8'));
+  const blogFields = entry.kind === 'doc' && isBlogSpace(entry.space)
+    ? (file === undefined ? { issue: 'date' } : indexBlogSource(file)) : null;
   const title = extractH1(newBody) ?? validStringField(frontmatter?.title) ?? titleFallback(entry.relPath, entry.kind);
   const updatedAt = new Date().toISOString();
   await query(
     `UPDATE pages_index SET
-       title = $2, updated_at = $3, plain_text = $4,
+       title = $2, updated_at = $3, plain_text = $4, blog_fields = $5,
        tsv = setweight(to_tsvector('simple', unaccent($2)), 'A') || setweight(to_tsvector('simple', unaccent(coalesce($4, ''))), 'B')
      WHERE id = $1`,
-    [entry.id, title, updatedAt, entry.kind === 'doc' ? docIndexText(newBody) : newBody],
+    [entry.id, title, updatedAt, entry.kind === 'doc' ? docIndexText(newBody) : newBody, blogFields],
   );
   entry.body = newBody;
   entry.title = title;
@@ -3785,9 +3822,9 @@ export async function patchEntryContent(entry: PageIndexEntry, newBody: string):
  * reads it the same way), and the whole block feeds the page index. Never
  * throws: an unreadable file or block just has none ({}).
  */
-async function readFrontmatterData(abs: string): Promise<Record<string, unknown>> {
+function readFrontmatterData(raw: string): Record<string, unknown> {
   try {
-    return matter(await fs.readFile(abs, 'utf8')).data as Record<string, unknown>;
+    return matter(raw).data as Record<string, unknown>;
   } catch {
     return {};
   }
@@ -3893,7 +3930,9 @@ export async function rewriteDocFrontmatter(
     if (preserveContentTime) {
       // Only owner, dates or the mode changed. Keep the text, its index and updated_at in place:
       // a live body change may have already advanced them since this metadata request began.
-      await query('UPDATE pages_index SET frontmatter = $2::jsonb WHERE id = $1', [id, pageIndex.frontmatterJson(data)]);
+      await query('UPDATE pages_index SET frontmatter = $2::jsonb, blog_fields = $3 WHERE id = $1', [
+        id, pageIndex.frontmatterJson(data), isBlogSpace(entry.space) ? indexBlogSource(next) : null,
+      ]);
       return { entry, written: true };
     }
     const order = numericOrder(data.order);

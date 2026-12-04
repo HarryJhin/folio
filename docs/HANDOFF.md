@@ -8,6 +8,10 @@ Version: **0.4.5**.
 
 Record changes integrated into `custom` in the [fork changelog](../CHANGELOG-CUSTOM.md), with the commit or pull request for each entry.
 
+An installation can enable blog publishing for one space with `FOLIO_BLOG_SPACE`. Set `FOLIO_BLOG_INDEX_IDS` to the comma-separated IDs of its home and navigation documents. Set `FOLIO_BLOG_UNDATED_IDS` only to the IDs of articles already public when the feature is enabled whose original publication date is unknown. Other articles require a `date` with a UTC offset or `Z`. An explicit `published: false` withdraws an article. A future date schedules publication. The first public transition and historical slugs are operational records in PostgreSQL. Keep them when restoring a site. Before reverting to a release without the blog policy, close public access to the blog while it has unpublished articles.
+
+Published articles have a stable `/posts/<slug>` address. Use `slug` to choose the address and `toc: false` to hide the automatic outline for one article. Public gateways that allow specific paths must forward GET and HEAD for `/posts/<slug>` to the public site. Routes on the instance host use the site's existing `/public/<space>` prefix.
+
 `custom` builds on upstream `main` at `726bf53`, six commits after Folio 0.4.6. The installable app and the offline reader come from upstream 0.4.6. Upstream's `065_access_request_page.sql` and the fork's `065_space_first_view.sql` share a number. The migration runner records file names, so both apply.
 
 Open: saved offline copies expire when the server has not confirmed them within `FOLIO_SESSION_TTL_DAYS`. With `FOLIO_ACTIVITY_SESSION_PROVIDER` set, a Pocket ID browser session ends after 14 idle days or 30 days from the passkey sign-in, independent of that setting. A device that stays offline can therefore keep readable copies after its session has ended.

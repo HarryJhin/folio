@@ -27,6 +27,7 @@
  * no `_templates/` (publicSites.ts publicReadablePageIds / isPublicPage).
  */
 
+import { blogAvailableSql } from './blogPublishing.js';
 import { notClosedSql, spacesWithRoleSql } from './access/roleSql.js';
 
 export type PageViewer =
@@ -64,6 +65,7 @@ export function visiblePagesSql(alias: string, viewer: PageViewer, params: unkno
     return `(${p}.space_slug = ${space}
         AND EXISTS (SELECT 1 FROM spaces acl_sp WHERE acl_sp.slug = ${p}.space_slug AND acl_sp.visibility = 'public')
         AND ${notClosedSql(`${p}.id`, { space })}
+        AND ${blogAvailableSql(p)}
         -- Mirrors agentPath.ts's isAgentPath (can't call it from SQL) — keep in sync.
         AND NOT (${p}.path = '.agent' OR substr(${p}.path, 1, 7) = '.agent/')
         AND ${notTemplate})`;

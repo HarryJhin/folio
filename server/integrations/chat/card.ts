@@ -30,6 +30,7 @@
 import type { User } from '../../../shared/contracts.js';
 import { PUBLIC_SITE_PATH_PREFIX } from '../../../shared/contracts.js';
 import { restrictionChainSql } from '../../access/roleSql.js';
+import { findPostBySlug } from '../../blogPublishing.js';
 import { isAgentPath } from '../../agentPath.js';
 import * as session from '../../auth/session.js';
 import { query, queryOne } from '../../db/pool.js';
@@ -60,7 +61,7 @@ export type FolioTarget =
   | { type: 'page'; space: string; pageId: string }
   | { type: 'space'; space: string }
   | { type: 'share'; token: string; pageId?: string }
-  | { type: 'public'; site: PublicSpace; pageId?: string; hostMode: boolean };
+  | { type: 'public'; site: PublicSpace; pageId?: string; postSlug?: string; hostMode: boolean };
 
 export interface ChatCard {
   status: 'ok';
@@ -129,8 +130,15 @@ function safeDecode(segment: string): string | undefined {
 const PAGE_RE = /^\/s\/([^/]+)\/p\/([^/]+)\/?$/;
 const SPACE_RE = /^\/s\/([^/]+)(?:\/(?:home\/?|d\/.*)?)?$/;
 const SHARE_RE = /^\/share\/([^/.]+)(?:\/p\/([^/]+))?\/?$/;
-const PUBLIC_PATH_RE = new RegExp(`^${PUBLIC_SITE_PATH_PREFIX}/([a-z0-9][a-z0-9-]*)(?:/p/([^/]+))?/?$`);
-const SITE_HOST_RE = /^\/(?:p\/([^/]+)\/?)?$/;
+const PUBLIC_PATH_RE = new RegExp(`^${PUBLIC_SITE_PATH_PREFIX}/([a-z0-9][a-z0-9-]*)(?:/(p|posts)/([^/]+))?/?$`);
+const SITE_HOST_RE = /^\/(?:(p|posts)\/([^/]+)\/?)?$/;
+
+function publicTarget(site: PublicSpace, hostMode: boolean, kind?: string, segment?: string): FolioTarget | undefined {
+  if (!segment) return { type: 'public', site, hostMode };
+  const value = safeDecode(segment);
+  if (!value) return undefined;
+  return { type: 'public', site, hostMode, ...(kind === 'posts' ? { postSlug: value } : { pageId: value }) };
+}
 
 /**
  * What a URL points at on this instance, or undefined when it is not a Folio URL we preview.
@@ -164,8 +172,7 @@ export async function classifyFolioUrl(raw: string, originFallback: string): Pro
     m = PUBLIC_PATH_RE.exec(pathname);
     if (m) {
       const site = await getPublicSpace(m[1]);
-      const pageId = m[2] ? safeDecode(m[2]) : undefined;
-      return site ? { type: 'public', site, hostMode: false, ...(pageId ? { pageId } : {}) } : undefined;
+      return site ? publicTarget(site, false, m[2], m[3]) : undefined;
     }
     m = SPACE_RE.exec(pathname);
     if (m) {
@@ -180,8 +187,7 @@ export async function classifyFolioUrl(raw: string, originFallback: string): Pro
   if (!site) return undefined;
   const m = SITE_HOST_RE.exec(pathname);
   if (!m) return undefined;
-  const pageId = m[1] ? safeDecode(m[1]) : undefined;
-  return { type: 'public', site, hostMode: true, ...(pageId ? { pageId } : {}) };
+  return publicTarget(site, true, m[1], m[2]);
 }
 
 /** True for targets a viewer without a Folio account can still get a full card for. */
@@ -411,7 +417,9 @@ async function shareCard(url: string, token: string, pageId: string | undefined)
 /** A published space: the public page set (publicSites.ts), the site's name, no committer names. */
 async function publicCard(url: string, target: Extract<FolioTarget, { type: 'public' }>): Promise<ChatCardResult> {
   const { site } = target;
-  const pageId = target.pageId ?? (await publicRootPageId(site.slug));
+  const post = target.postSlug ? await findPostBySlug(site.slug, target.postSlug) : undefined;
+  if (target.postSlug && !post) return { status: 'noaccess', url };
+  const pageId = post?.id ?? target.pageId ?? (await publicRootPageId(site.slug));
   if (!pageId) {
     return { status: 'ok', url, title: site.name, icon: KIND_ICON.space, kind: 'space', breadcrumb: [], access: 'public' };
   }
