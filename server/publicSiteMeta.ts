@@ -24,13 +24,15 @@ import { attachmentUrl } from '../shared/attachmentUrls.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import * as yamlModule from 'js-yaml';
+import { isBlogSpace } from './blogPublishing.js';
+import { resolvePublicPageAddress, type PublicPageAddress } from './publicPageAddress.js';
 import { PUBLIC_SITE_PATH_PREFIX } from '../shared/contracts.js';
 import type { PublicPageSeo, PublicSiteMeta } from './pageMeta.js';
 import {
   canonicalPageUrl,
   canonicalSiteBase,
-  findPublicMovedPage,
   getPublicSpace,
+  isClosedBlogHost,
   isPublicPage,
   publicRootPageId,
   resolvePublicSiteByHost,
@@ -116,6 +118,7 @@ export interface PublicSiteHead {
   status: 200 | 404;
   /** Set when the page id in the URL is gone but meant a page that is on the site: the same address with that page's id (answer 301). */
   redirectTo?: string;
+  noStore?: boolean;
 }
 
 /** An absolute URL for a front matter image: absolute http(s) as is, root-relative on the site origin, relative to the page's folder under /files/. */
@@ -131,20 +134,22 @@ function absoluteImageUrl(raw: string, origin: string, entry: PageIndexEntry): s
   return `${origin}/files/${encodeURIComponent(entry.space)}/${resolved.split('/').map(encodeURIComponent).join('/')}?publicSite=${encodeURIComponent(entry.space)}`;
 }
 
-type Route = { kind: 'home' } | { kind: 'page'; id: string } | { kind: 'other' } | { kind: 'missing' };
+type Route = { kind: 'home' } | PublicPageAddress | { kind: 'other' } | { kind: 'missing' };
 
 const PATH_SITE_RE = new RegExp(`^${PUBLIC_SITE_PATH_PREFIX}/([^/]+)(/.*)?$`);
 
-function routeOf(rest: string, hostMode: boolean): Route {
+function routeOf(rest: string, hostMode: boolean, blog: boolean): Route {
   if (rest === '' || rest === '/') return { kind: 'home' };
-  const page = /^\/p\/([^/]+)\/?$/.exec(rest);
-  if (page) {
+  const page = /^\/(p|posts)\/([^/]+)\/?$/.exec(rest);
+  if (page && (page[1] === 'p' || blog)) {
     try {
-      return { kind: 'page', id: decodeURIComponent(page[1]) };
+      const value = decodeURIComponent(page[2]);
+      return page[1] === 'posts' ? { kind: 'post', slug: value } : { kind: 'page', id: value };
     } catch {
       return { kind: 'missing' };
     }
   }
+  if (blog && (rest === '/posts' || rest.startsWith('/posts/'))) return { kind: 'missing' };
   // On the site's own host every other path is a client-side redirect (to '/' or the app); under /public/<slug>/ it is a not-found view.
   return hostMode ? { kind: 'other' } : { kind: 'missing' };
 }
@@ -158,18 +163,30 @@ async function publicEntry(record: PublicSpace, id: string): Promise<PageIndexEn
 
 /** The head of a published site page, or undefined when `pathname` on `hostname` is not a public-site page at all. */
 export async function resolvePublicSiteHead(hostname: string | undefined, pathname: string, requestOrigin: string): Promise<PublicSiteHead | undefined> {
+  let blog = false;
   try {
     let record: PublicSpace | undefined = await resolvePublicSiteByHost(hostname);
     const hostMode = Boolean(record);
     let rest = pathname;
     if (!record) {
       const m = PATH_SITE_RE.exec(pathname);
-      if (!m) return undefined;
+      if (!m) {
+        if (/^\/(?:p|posts)\//.test(pathname) && await isClosedBlogHost(hostname)) return { status: 404, noStore: true };
+        return undefined;
+      }
       record = await getPublicSpace(m[1]);
       if (!record) return { status: 404 };
       rest = m[2] ?? '';
     }
-    const route = routeOf(rest, hostMode);
+    blog = isBlogSpace(record.slug);
+    if (hostMode && blog) {
+      const prefixed = PATH_SITE_RE.exec(pathname);
+      if (prefixed) {
+        if (prefixed[1] !== record.slug) return { status: 404, noStore: true };
+        rest = prefixed[2] ?? '';
+      }
+    }
+    const route = routeOf(rest, hostMode, blog);
     const site = await readSiteSettings(record.slug).catch(() => ({}) as Awaited<ReturnType<typeof readSiteSettings>>);
     const siteTitle = site.title?.trim() || record.name;
     const base = canonicalSiteBase(record, requestOrigin);
@@ -187,21 +204,25 @@ export async function resolvePublicSiteHead(hostname: string | undefined, pathna
 
     let entry: PageIndexEntry | undefined;
     let status: 200 | 404 = 200;
+    let postSlug: string | undefined;
+    const pageRoute = route.kind === 'page' || route.kind === 'post';
     if (route.kind === 'home') entry = homePageId ? await publicEntry(record, homePageId) : undefined;
-    else if (route.kind === 'page') {
-      entry = await publicEntry(record, route.id);
-      if (!entry) {
-        // A link to an id the page used to have (derived from its path): send it on, permanently, instead of a dead end.
-        const moved = await findPublicMovedPage(record, route.id);
-        if (moved) return { status: 404, redirectTo: pathname.replace(/\/p\/[^/]+\/?$/, `/p/${encodeURIComponent(moved.id)}`) };
-        status = 404;
+    else if (pageRoute) {
+      const resolved = await resolvePublicPageAddress(record, route);
+      entry = resolved?.entry;
+      postSlug = resolved?.postSlug;
+      if (resolved?.moved) {
+        const requestBase = hostMode ? '' : `${PUBLIC_SITE_PATH_PREFIX}/${encodeURIComponent(record.slug)}`;
+        const redirectTo = canonicalPageUrl(requestBase, resolved.entry.id, null, postSlug);
+        return { status: 404, redirectTo, noStore: blog };
       }
+      if (!entry) status = 404;
     } else if (route.kind === 'missing') status = 404;
 
     const fields = entry ? await pageSeoFields(entry) : { unlisted: false };
     const pageTitle = fields.title || entry?.title?.trim();
     // The site root is titled by the site; a page by its own title, then the site's.
-    const title = status === 200 && route.kind === 'page' && pageTitle && pageTitle !== siteTitle ? `${pageTitle} · ${siteTitle}` : siteTitle;
+    const title = status === 200 && pageRoute && pageTitle && pageTitle !== siteTitle ? `${pageTitle} · ${siteTitle}` : siteTitle;
     const description =
       (status === 200 && fields.description) ||
       site.description ||
@@ -214,7 +235,7 @@ export async function resolvePublicSiteHead(hostname: string | undefined, pathna
       title,
       description,
       siteName: siteTitle,
-      canonical: status === 200 && route.kind !== 'other' ? canonicalPageUrl(base, route.kind === 'page' ? route.id : null, homePageId) : undefined,
+      canonical: status === 200 && route.kind !== 'other' ? canonicalPageUrl(base, entry?.id, homePageId, postSlug) : undefined,
       image: pageImage ?? (ogImage ? `${origin}${ogImage}` : undefined),
       lang: site.lang,
       favicon,
@@ -223,14 +244,14 @@ export async function resolvePublicSiteHead(hostname: string | undefined, pathna
       ...(status === 200 && route.kind !== 'other' && llmsEnabled(record, site)
         ? {
             llmsUrl: llmsTxtUrl(base),
-            ...(entry && MARKDOWN_KINDS.has(entry.kind) ? { markdownUrl: markdownPageUrl(base, entry.id, homePageId) } : {}),
+            ...(entry && MARKDOWN_KINDS.has(entry.kind) ? { markdownUrl: markdownPageUrl(base, entry.id, homePageId, postSlug) } : {}),
           }
         : {}),
     };
     // The theme goes with the site's own addresses: /share/… and /invite/… on a site host are the app's.
     const theme = site.theme && !/^\/(?:share|invite)(?:\/|$)/.test(rest) ? { theme: site.theme } : {};
-    return { site: { slug: record.slug, name: record.name, hostMode, seo, ...theme }, status };
+    return { site: { slug: record.slug, name: record.name, hostMode, seo, ...theme }, status, noStore: blog };
   } catch {
-    return undefined;
+    return blog ? { status: 404, noStore: true } : undefined;
   }
 }

@@ -452,6 +452,26 @@ describe('PublicSiteView', () => {
     expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('');
   });
 
+  it('rechecks blog search results when a reader repeats a query after a post is withdrawn', async () => {
+    const url = '/api/public/spaces/docs/search?q=inst';
+    const hit: SearchHit = { id: 'p2', space: 'docs', path: 'guide/install.md', title: 'Install', snippet: 'An installation post' };
+    const results = { [url]: { hits: [hit] } };
+    const requests = stubFetch(results);
+    renderSite({ ...SITE, postSlugs: { p2: 'install' } }, '/public/docs');
+    const search = () => {
+      fireEvent.click(within(header()).getByRole('button', { name: 'Search this site' }));
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'inst' } });
+    };
+    search();
+    expect((await screen.findByRole('link', { name: /An installation post/ })).getAttribute('href')).toBe('/public/docs/posts/install');
+    fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('searchbox')).toBeNull());
+    results[url].hits = [];
+    search();
+    await waitFor(() => expect(requests.mock.calls.filter(([address]) => address === url)).toHaveLength(2));
+    expect(screen.queryByRole('link', { name: /An installation post/ })).toBeNull();
+  });
+
   it('opens the search with Ctrl+K, takes Enter on the highlighted hit and closes on Escape', async () => {
     const hits: SearchHit[] = [
       { id: 'p2', space: 'docs', path: 'guide/install.md', title: 'Install', snippet: 'Run the installer' },

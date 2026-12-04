@@ -31,6 +31,7 @@ import {
 import type { BaseQueryResponse } from '../shared/bases/types.js';
 import { baseFenceSources } from '../shared/markdownFences.js';
 import { isMdxPagePath } from '../shared/mdxMarkdown.js';
+import { isBlogSpace } from './blogPublishing.js';
 import { recordAudit } from './audit.js';
 import { answerPublicBase, publicBaseBlockBodySchema, windowParams } from './bases/routes.js';
 import * as session from './auth/session.js';
@@ -40,11 +41,11 @@ import { forbidden, notFound } from './errors.js';
 import { registerPublicSiteExportRoutes } from './export/routes.js';
 import * as graph from './graph.js';
 import { getPageLinks } from './indexV2/read.js';
+import { resolvePublicPageId } from './publicPageAddress.js';
 import { buildPageDoc } from './pageDoc.js';
 import {
   buildPublicSiteInfo,
   getPublicSpace,
-  findPublicMovedPage,
   getSpacePublicSettings,
   isPublicPage,
   mainHost,
@@ -85,6 +86,12 @@ async function requirePublicPage(request: FastifyRequest, site: PublicSpace): Pr
 }
 
 export function registerPublicSiteRoutes(app: FastifyInstance): void {
+  app.addHook('onSend', async (request, reply) => {
+    if (!request.url.startsWith('/api/public/')) return;
+    const params = request.params as { slug?: string };
+    const space = params?.slug ?? (request.routeOptions.url === '/api/public/site' ? (await resolvePublicSiteByHost(request.hostname))?.slug : undefined);
+    if (space && isBlogSpace(space)) reply.header('Cache-Control', 'no-store');
+  });
   // The site served at this request's Host (subdomain / custom domain) — what the SPA asks first when the HTML shell carries the folio-public-site marker.
   app.get('/api/public/site', async (request): Promise<PublicSiteInfo> => {
     const site = await resolvePublicSiteByHost(request.hostname);
@@ -106,11 +113,8 @@ export function registerPublicSiteRoutes(app: FastifyInstance): void {
     const site = await requirePublicSpace(request);
     // An id that no longer exists but meant a page that does (storage.findMovedPage) answers with THAT page: the
     // payload's own id differs from the one asked for, which tells the site to move the address bar to it.
-    const entry = await requirePublicPage(request, site).catch(async (err: unknown) => {
-      const moved = await findPublicMovedPage(site, (request.params as { id: string }).id);
-      if (moved) return moved;
-      throw err;
-    });
+    const entry = await resolvePublicPageId(site, (request.params as { id: string }).id);
+    if (!entry) throw notFound('page');
     return { page: await buildPageDoc(entry, { kind: 'public', space: site.slug }), spaceName: site.name };
   });
 

@@ -15,7 +15,11 @@
 import { PUBLIC_SITE_PATH_PREFIX, type PublicSiteInfo } from '@shared/contracts';
 
 /** The part of PublicSiteInfo that decides where links point. */
-export type PublicSiteRef = Pick<PublicSiteInfo, 'space' | 'mode'>;
+export type PublicSiteRef = Pick<PublicSiteInfo, 'space' | 'mode' | 'postSlugs'>;
+
+export function blogQueryOptions(site: Pick<PublicSiteInfo, 'postSlugs'>) {
+  return site.postSlugs ? { staleTime: 0, gcTime: 0, refetchOnWindowFocus: true } : {};
+}
 
 /** The product site the "Powered by Folio" link points to (promotion), not the visitor's own Folio instance. */
 export const FOLIO_PRODUCT_URL = 'https://foliowiki.online';
@@ -41,7 +45,8 @@ export function publicHomeUrl(site: PublicSiteRef): string {
 
 /** One page of the site. */
 export function publicPageUrl(site: PublicSiteRef, pageId: string): string {
-  return `${publicBasePath(site)}/p/${encodeURIComponent(pageId)}`;
+  const slug = Object.hasOwn(site.postSlugs ?? {}, pageId) ? site.postSlugs?.[pageId] : undefined;
+  return `${publicBasePath(site)}/${slug ? 'posts/' + encodeURIComponent(slug) : 'p/' + encodeURIComponent(pageId)}`;
 }
 
 /** `/files/<space>/<path>` — an uploaded file or a pdf/office page's bytes; the server serves it to anonymous visitors of a public space. */

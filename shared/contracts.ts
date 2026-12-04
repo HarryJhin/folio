@@ -220,6 +220,8 @@ export const pageDocSchema = pageMetaSchema.extend({
    * site). Absent for every other kind.
    */
   artifact: z.custom<ArtifactPayload>().optional(),
+  publicPost: z.object({ date: z.string().nullable(), toc: z.boolean() }).optional(),
+  publishIssue: z.enum(['date', 'published', 'slug', 'slug-conflict']).optional(),
 });
 export type PageDoc = z.infer<typeof pageDocSchema>;
 
@@ -418,6 +420,7 @@ export interface SpacePublicSettingsResponse {
  * published site) and GET /api/public/spaces/:slug (404 unless visibility is public).
  */
 export interface PublicSiteInfo {
+  postSlugs?: Record<string, string>;
   space: string;
   name: string;
   allowDownload: boolean;

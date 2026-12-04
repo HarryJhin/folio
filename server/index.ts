@@ -11,6 +11,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import * as fastifyCookieModule from '@fastify/cookie';
 import { SERVER_PORT } from '../shared/contracts.js';
+import { startBlogPublishing } from './blogPublishing.js';
 import { loadEnv } from './env.js';
 import { HttpError } from './errors.js';
 import * as storage from './storage.js';
@@ -148,6 +149,7 @@ app.setNotFoundHandler(async (request, reply) => {
   // renders its not-found view; a crawler sees the status).
   const head = await resolvePublicSiteHead(request.hostname, pathname, requestOrigin);
   // An id the page used to have: the same address with the current one, permanently.
+  if (head?.noStore) reply.header('Cache-Control', 'no-store');
   if (head?.redirectTo) {
     const query = request.url.includes('?') ? request.url.slice(request.url.indexOf('?')) : '';
     reply.redirect(`${head.redirectTo}${query}`, 301);
@@ -372,6 +374,7 @@ async function main(): Promise<void> {
   // before listen; page indexing runs after, per space and isolated — see
   // server/bootScan.ts.
   const spacesToIndex = await storage.prepareSpacesRegistry();
+  await startBlogPublishing();
   await importJsonIfNeeded();
   await startPeriodicFetchForAllSpaces();
 

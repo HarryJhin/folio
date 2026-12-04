@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { Navigate, Route, Routes, useLocation, useParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -30,6 +30,7 @@ export function PublicPathRoutes() {
     <Routes>
       <Route path={`${PUBLIC_SITE_PATH_PREFIX}/:space`} element={<PathSite />} />
       <Route path={`${PUBLIC_SITE_PATH_PREFIX}/:space/p/:id`} element={<PathSite />} />
+      <Route path={`${PUBLIC_SITE_PATH_PREFIX}/:space/posts/:postSlug`} element={<PathSite />} />
       {/* `/public` alone, or anything else under it: there is no site to show. */}
       <Route path="*" element={<PublicNotPublic reason="not-public" signInHref="/" />} />
     </Routes>
@@ -37,8 +38,8 @@ export function PublicPathRoutes() {
 }
 
 function PathSite() {
-  const { space, id } = useParams<{ space: string; id?: string }>();
-  return <PublicSiteLoader mode="path" slug={space!} pageId={id} />;
+  const { space, id, postSlug } = useParams();
+  return <PublicSiteLoader mode="path" slug={space!} pageId={id} postSlug={postSlug} />;
 }
 
 export function PublicHostRoutes({ slug }: { slug: string }) {
@@ -46,6 +47,7 @@ export function PublicHostRoutes({ slug }: { slug: string }) {
     <Routes>
       {/* Same element type for both, as in path mode: home ↔ page then only swaps the page body, and the site view (the Ask panel's unsent draft, the search box) stays mounted. */}
       <Route path="/" element={<HostPage slug={slug} />} />
+      <Route path="/posts/:postSlug" element={<HostPage slug={slug} />} />
       <Route path="/p/:id" element={<HostPage slug={slug} />} />
       <Route path={`${PUBLIC_SITE_PATH_PREFIX}/:space/*`} element={<HostPathRedirect slug={slug} />} />
       <Route path="/s/:space" element={<HostAppRedirect slug={slug} />} />
@@ -56,8 +58,8 @@ export function PublicHostRoutes({ slug }: { slug: string }) {
 }
 
 function HostPage({ slug }: { slug: string }) {
-  const { id } = useParams<{ id?: string }>();
-  return <PublicSiteLoader mode="host" slug={slug} pageId={id} />;
+  const { id, postSlug } = useParams();
+  return <PublicSiteLoader mode="host" slug={slug} pageId={id} postSlug={postSlug} />;
 }
 
 /** `/public/<slug>/p/<id>` → `/p/<id>`, `/public/<slug>` → `/` (query and hash kept). Another space's path has no place on this host. */
@@ -80,25 +82,36 @@ export interface PublicSiteLoaderProps {
   mode: PublicSiteInfo['mode'];
   slug: string;
   pageId?: string;
+  postSlug?: string;
 }
 
 /**
  * Asks the server whether this is a public site, then shows it. A 404 (private space, unpublished,
  * unknown host) is the "not public" page; anything else is a failed load with a retry.
  */
-export function PublicSiteLoader({ mode, slug, pageId }: PublicSiteLoaderProps) {
+export function PublicSiteLoader({ mode, slug, pageId, postSlug }: PublicSiteLoaderProps) {
   const { t } = useTranslation('app');
-  const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey: publicSiteInfoKey(mode, slug),
+  const location = useLocation();
+  const { data, isLoading, isFetching, isFetchedAfterMount, isError, error, refetch } = useQuery({
+    queryKey: postSlug ? [...publicSiteInfoKey(mode, slug), 'post', postSlug] : publicSiteInfoKey(mode, slug),
     queryFn: () => (mode === 'host' ? api.getPublicSiteByHost() : api.getPublicSite(slug)),
     retry: false,
-    staleTime: 60_000,
+    staleTime: (query) => postSlug || query.state.data?.postSlugs ? 0 : 60_000,
+    refetchOnWindowFocus: (query) => Boolean(postSlug || query.state.data?.postSlugs),
+    ...(postSlug ? { gcTime: 0 } : {}),
   });
 
   // The route knows how it was reached; trust it over the payload so links can never disagree with the URL bar.
   const site = useMemo(() => (data ? { ...data, mode } : undefined), [data, mode]);
 
-  if (isLoading) {
+  const previousPath = useRef(location.pathname);
+  useEffect(() => {
+    const moved = previousPath.current !== location.pathname;
+    previousPath.current = location.pathname;
+    if (moved && data?.postSlugs && !postSlug) void refetch();
+  }, [location.pathname, data?.postSlugs, postSlug, refetch]);
+
+  if (isLoading || (data?.postSlugs && isFetching && !isFetchedAfterMount)) {
     return (
       <div className="flex h-full items-center justify-center bg-white p-4 text-center text-sm text-neutral-500 dark:bg-neutral-950 dark:text-neutral-400">
         {t('ui.loading')}
@@ -111,6 +124,17 @@ export function PublicSiteLoader({ mode, slug, pageId }: PublicSiteLoaderProps) 
       return <PublicNotPublic reason="not-public" signInHref={mode === 'path' ? `/s/${encodeURIComponent(slug)}?signin=1` : undefined} />;
     }
     return <PublicNotPublic reason="load-failed" onRetry={() => void refetch()} />;
+  }
+  if (postSlug) {
+    const rawSegment = location.pathname.match(/\/posts\/([^/]+)\/?$/)?.[1];
+    let exactSlug: string | undefined;
+    try {
+      if (rawSegment) exactSlug = decodeURIComponent(rawSegment);
+    } catch {
+      // A malformed escape does not identify a post.
+    }
+    const id = Object.entries(site.postSlugs ?? {}).find(([, value]) => value === exactSlug)?.[0];
+    return <PublicSiteView site={site} pageId={id} missingPost={!id} />;
   }
   return <PublicSiteView site={site} pageId={pageId} />;
 }

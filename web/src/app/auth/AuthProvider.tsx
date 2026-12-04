@@ -239,12 +239,12 @@ function GuestGate(loginProps: ComponentProps<typeof LoginScreen>) {
     queryFn: () => api.getPublicSite(target!.space),
     enabled: probe,
     retry: false,
-    staleTime: 60_000,
+    staleTime: (query) => query.state.data?.postSlugs ? 0 : 60_000,
   });
 
   useEffect(() => {
     if (!probe || !site || !target) return;
-    const ref = { space: target.space, mode: 'path' as const };
+    const ref = { space: target.space, mode: 'path' as const, postSlugs: site.postSlugs };
     const url = target.pageId ? publicPageUrl(ref, target.pageId) : publicHomeUrl(ref);
     // The query (?row= deep links into a table) and the hash survive the move.
     navigate(`${url}${location.search}${location.hash}`, { replace: true });

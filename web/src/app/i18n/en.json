@@ -2056,6 +2056,14 @@
     }
   },
   "publicSite": {
+    "contents": "Table of contents",
+    "publishedOn": "Published",
+    "publishIssue": {
+      "date": "To publish this post, set date to a date and time with a time zone.",
+      "published": "Set published to true or false to choose whether to publish this post.",
+      "slug": "Choose a non-empty slug of up to 512 bytes. Use one URL segment without slashes, control characters, or a .md ending.",
+      "slug-conflict": "Another post has used this address. Choose a different slug to publish."
+    },
     "loadFailed": "Could not load this page.",
     "treeFailed": "Could not load the page list.",
     "pageNotFound": "This page moved or was removed — it isn't at this address any more. Use the search above or the page tree to find it.",

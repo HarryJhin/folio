@@ -1,5 +1,5 @@
 import { Fragment, Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ChevronRight, House, LogIn, Menu as MenuIcon, Waypoints, X } from 'lucide-react';
@@ -13,7 +13,7 @@ import { PublicPageBody } from './PublicPageBody';
 import { PublicSearch } from './PublicSearch';
 import { PublicTree } from './PublicTree';
 import { pathToNode } from './treePaths';
-import { FOLIO_PRODUCT_URL, PUBLIC_SITE_QUERY_KEY, appPageUrl, publicHomeUrl, publicPageUrl } from './publicSite';
+import { FOLIO_PRODUCT_URL, PUBLIC_SITE_QUERY_KEY, blogQueryOptions, appPageUrl, publicHomeUrl, publicPageUrl } from './publicSite';
 import '../i18n/register';
 
 const PublicGraph = lazy(() => import('./PublicGraph').then((m) => ({ default: m.PublicGraph })));
@@ -22,6 +22,7 @@ export interface PublicSiteViewProps {
   site: PublicSiteInfo;
   /** The page in the URL; absent at the site's home, which opens the graph when the space's first view is the graph, else `site.homePageId` (or lists the pages when the space has no home page). */
   pageId?: string;
+  missingPost?: boolean;
 }
 
 /**
@@ -33,38 +34,45 @@ export interface PublicSiteViewProps {
  * /api/public/** routes only and builds every link with publicSite.ts. On a phone the left column
  * (footer included) folds behind a menu button, and the header's search and Ask AI shrink to icons.
  */
-export function PublicSiteView({ site, pageId }: PublicSiteViewProps) {
+export function PublicSiteView({ site, pageId, missingPost = false }: PublicSiteViewProps) {
   const { t } = useTranslation('app');
   const [menuOpen, setMenuOpen] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
+  const { hash, pathname, search } = useLocation();
   const graphFirst = site.landing === 'graph';
-  const effectiveId = pageId ?? (graphFirst ? undefined : (site.homePageId ?? undefined));
+  const effectiveId = missingPost ? undefined : pageId ?? (graphFirst ? undefined : (site.homePageId ?? undefined));
   // The home is open at its own URL, and on the home page's `/p/<id>` URL too (the breadcrumbs treat it as the root as well).
   // A site that opens on the graph has the graph as its home instead.
   const atHome = graphFirst ? !pageId : !effectiveId || effectiveId === site.homePageId;
 
   const treeQuery = useQuery({
-    queryKey: [PUBLIC_SITE_QUERY_KEY, site.space, 'tree'],
+    queryKey: [PUBLIC_SITE_QUERY_KEY, site.space, 'tree', ...(site.postSlugs ? [site.postSlugs] : [])],
     queryFn: () => api.getPublicTree(site.space),
     staleTime: 60_000,
+    ...blogQueryOptions(site),
     retry: false,
   });
   const pageQuery = useQuery({
     queryKey: [PUBLIC_SITE_QUERY_KEY, site.space, 'page', effectiveId],
     queryFn: () => api.getPublicPage(site.space, effectiveId!),
     enabled: Boolean(effectiveId),
+    ...blogQueryOptions(site),
     retry: false,
   });
 
-  const nodes = useMemo(() => (treeQuery.data ? getTopLevelNodes({ tree: treeQuery.data.tree }) : []), [treeQuery.data]);
-  const page = pageQuery.data?.page;
+  const treeData = site.postSlugs && (treeQuery.isError || treeQuery.isFetching) ? undefined : treeQuery.data;
+  const nodes = useMemo(() => treeData ? getTopLevelNodes(treeData) : [], [treeData]);
+  const page = pageQuery.isError || (site.postSlugs && pageQuery.isFetching) ? undefined : pageQuery.data?.page;
   // The server answered an id that no longer exists with the page it used to mean (server/storage.ts findMovedPage):
   // move the address bar to the page's current address, so the link that is shared from here is the stable one.
   const navigate = useNavigate();
-  const movedTo = page && effectiveId && page.id !== effectiveId ? page.id : undefined;
   useEffect(() => {
-    if (movedTo) navigate(publicPageUrl(site, movedTo), { replace: true });
-  }, [movedTo, navigate, site]);
+    if (!pageId || !page) return;
+    if (page.id !== pageId || Object.hasOwn(site.postSlugs ?? {}, page.id)) {
+      const canonical = publicPageUrl(site, page.id);
+      if (pathname !== canonical) navigate(canonical + search + hash, { replace: true });
+    }
+  }, [page, pageId, site, pathname, search, hash, navigate]);
   // The site's own title (.folio/site.json) wins over the space's name.
   const spaceName = site.title ?? pageQuery.data?.spaceName ?? site.name;
   const siteName = site.title ?? site.name;
@@ -111,8 +119,8 @@ export function PublicSiteView({ site, pageId }: PublicSiteViewProps) {
 
   // The page area is its own scroll container, so moving to another page must not keep the previous page's scroll offset.
   useEffect(() => {
-    mainRef.current?.scrollTo?.(0, 0);
-  }, [effectiveId]);
+    if (!hash) mainRef.current?.scrollTo?.(0, 0);
+  }, [effectiveId, hash]);
 
   // Closing the drawer on Escape is the one keyboard affordance a modal-ish panel needs.
   useEffect(() => {
@@ -138,7 +146,7 @@ export function PublicSiteView({ site, pageId }: PublicSiteViewProps) {
     }));
   }, [page, nodes, site, graphFirst]);
 
-  const pageNotFound = pageQuery.isError && pageQuery.error instanceof ApiError && pageQuery.error.status === 404;
+  const pageNotFound = missingPost || (pageQuery.isError && pageQuery.error instanceof ApiError && pageQuery.error.status === 404);
 
   return (
     <div className="folio-site flex h-full min-h-0 bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
@@ -315,12 +323,12 @@ export function PublicSiteView({ site, pageId }: PublicSiteViewProps) {
               <PublicPageBody site={site} page={page} />
             </div>
           )}
-          {graphFirst && !pageId && (
+          {!missingPost && graphFirst && !pageId && (
             <Suspense fallback={<div className="p-8 text-sm text-neutral-400">{t('ui.loading')}</div>}>
               <PublicGraph site={site} />
             </Suspense>
           )}
-          {!effectiveId && !graphFirst && (
+          {!missingPost && !effectiveId && !graphFirst && (
             <div className="mx-auto max-w-2xl px-6 py-10">
               <h1 className="mb-4 text-2xl font-semibold tracking-tight">{siteName}</h1>
               {treeQuery.isLoading && <p className="text-sm text-neutral-400">{t('ui.loading')}</p>}

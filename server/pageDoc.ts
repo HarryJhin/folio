@@ -11,6 +11,7 @@ import * as storage from './storage.js';
 import type { PageIndexEntry } from './storage.js';
 import * as collab from './collab.js';
 import * as tables from './tables/service.js';
+import { isBlogSpace, postIssue, postMetadata } from './blogPublishing.js';
 import { buildFormChoices } from './forms/service.js';
 import { buildCanvasPayload, type CanvasReader } from './canvasView.js';
 import { buildArtifactPayload } from './artifact/service.js';
@@ -31,8 +32,11 @@ export async function buildPageDoc(entry: PageIndexEntry, reader: CanvasReader =
     const stored = file?.frontmatter ?? { ...entry.verificationProps, [WIKI_PROPERTIES_MARKER]: entry.wikiPropertiesDisabled ? 'disabled' : undefined };
     const wikiProperties = wikiPropertiesFor('doc', stored)!;
     const verification = wikiProperties.enabled ? computeVerification(pickVerificationProps(stored), entry.updatedAt) : null;
+    const blog = isBlogSpace(entry.space);
+    const publicPost = blog && reader.kind === 'public' ? await postMetadata(entry.space, entry.id) : undefined;
+    const publishIssue = blog && reader.kind === 'user' ? await postIssue(entry.space, entry.id) : undefined;
     return {
-      ...meta, markdown, bodyRevision: collab.bodyRevision(markdown), wikiProperties, verification: verification ?? undefined,
+      ...meta, publicPost, publishIssue, markdown, bodyRevision: collab.bodyRevision(markdown), wikiProperties, verification: verification ?? undefined,
       ...(storage.isLightFootprintSpace(entry.space) ? { lightFootprint: true as const } : {}),
     };
   }

@@ -2,6 +2,10 @@
 
 Changes integrated into the `custom` branch, dated by source commit. Since 2026-11-28 the branch builds on upstream `main` at `726bf53`, six commits after Folio 0.4.6. The first entries cover the fork from `726bf53` through `8b196e0`. [Compare the two revisions](https://github.com/HarryJhin/folio/compare/726bf539b7ef592ec84947916f09a278261df482...8b196e0da096b1fa2e5fa962465e839464ca4319).
 
+## 2026-12-04
+
+- An opt-in blog space supports scheduled publication, withdrawal, fixed article URLs and an automatic table of contents. Previously shared page IDs redirect to the article. Editors can keep an existing article with an unknown publication date online without assigning it a date.
+
 ## 2026-12-03
 
 - A public site shows bases. A `.base` page and a `base` block in a public document or canvas text card draw their view for visitors, read-only. The rows are the site's public pages only, and a visitor is sent each row's title and path and, of its properties, only the values the view shows; a link to a page outside the site stays text. A block is run only as its page holds it, so a visitor cannot send a query of their own. A base shows 50 rows at a time, up to 200. Share links still show a note in place of a base. [PR #17](https://github.com/HarryJhin/folio/pull/17)

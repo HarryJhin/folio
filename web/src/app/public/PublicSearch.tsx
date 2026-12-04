@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Search, X } from 'lucide-react';
 import { api } from '../api';
 import { useDebouncedValue } from '../hooks';
-import { PUBLIC_SITE_QUERY_KEY, publicPageUrl, type PublicSiteRef } from './publicSite';
+import { PUBLIC_SITE_QUERY_KEY, blogQueryOptions, publicPageUrl, type PublicSiteRef } from './publicSite';
 import '../i18n/register';
 
 /** Shorter queries match half the space; the server has nothing useful to say to them either. */
@@ -43,13 +43,14 @@ export function PublicSearch({ site }: PublicSearchProps) {
     queryFn: () => api.searchPublic(site.space, trimmed),
     enabled: open && active,
     staleTime: 30_000,
+    ...blogQueryOptions(site),
     retry: false,
   });
 
   // The box shows what was typed this instant; the results follow the debounced value, so the
   // list under the box may lag a keystroke behind.
   const showResults = query.trim().length >= MIN_QUERY_LENGTH;
-  const hits = data?.hits ?? [];
+  const hits = site.postSlugs && (isFetching || isError) ? [] : data?.hits ?? [];
   const current = Math.min(activeIndex, Math.max(hits.length - 1, 0));
 
   function close() {

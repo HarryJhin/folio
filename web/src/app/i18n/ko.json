@@ -2120,6 +2120,14 @@
     }
   },
   "publicSite": {
+    "contents": "목차",
+    "publishedOn": "게시일시",
+    "publishIssue": {
+      "date": "게시하려면 date에 시간대를 포함한 게시일시를 입력하세요.",
+      "published": "게시 여부를 정하려면 published에 true 또는 false를 입력하세요.",
+      "slug": "slug에 512바이트 이내의 주소 이름을 입력하세요. 슬래시, 역슬래시, 제어 문자, .md로 끝나는 값은 사용할 수 없습니다.",
+      "slug-conflict": "다른 글에서 사용한 주소입니다. 게시하려면 다른 slug를 입력하세요."
+    },
     "loadFailed": "페이지를 불러오지 못했습니다.",
     "treeFailed": "페이지 목록을 불러오지 못했습니다.",
     "pageNotFound": "페이지가 이동했거나 삭제되었습니다. 위의 검색창이나 페이지 트리에서 찾아보세요.",

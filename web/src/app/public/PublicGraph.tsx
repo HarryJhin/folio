@@ -15,7 +15,7 @@ import { GraphCanvas, type GraphCanvasHandle } from '../graph/GraphCanvas';
 import { GraphLegend, legendHighlight, overlayInsets } from '../graph/GraphLegend';
 import { buildGraphView, isPageNode, type ViewNode } from '../graph/graphModel';
 import { useGraphSettings } from '../graph/graphSettings';
-import { PUBLIC_SITE_QUERY_KEY, publicPageUrl } from './publicSite';
+import { PUBLIC_SITE_QUERY_KEY, blogQueryOptions, publicPageUrl } from './publicSite';
 import '../i18n/register';
 
 const iconButton =
@@ -33,13 +33,15 @@ export function PublicGraph({ site }: { site: PublicSiteInfo }) {
   const legendRef = useRef<HTMLDivElement>(null);
   const fitInsets = useCallback(() => overlayInsets(overlayRef.current, legendRef.current), []);
 
-  const { data, error, isLoading } = useQuery({
+  const { data: graph, error, isLoading, isFetching } = useQuery({
     queryKey: [PUBLIC_SITE_QUERY_KEY, site.space, 'graph'],
     queryFn: () => api.getPublicGraph(site.space),
     staleTime: 60_000,
+    ...blogQueryOptions(site),
     retry: false,
   });
 
+  const data = site.postSlugs && (error || isFetching) ? undefined : graph;
   const view = useMemo(
     () =>
       data
@@ -124,7 +126,7 @@ export function PublicGraph({ site }: { site: PublicSiteInfo }) {
         legendRef={legendRef}
       />
 
-      {selected && isPageNode(selected) && (
+      {selected && isPageNode(selected) && (!site.postSlugs || view.nodes.some((node) => node.id === selected.id)) && (
         <div className="absolute inset-x-3 bottom-12 mx-auto flex max-w-sm items-center gap-2 rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm shadow-lg dark:border-neutral-800 dark:bg-neutral-900">
           <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: selected.color }} aria-hidden="true" />
           <span className="min-w-0 flex-1 truncate text-neutral-800 dark:text-neutral-100">{selected.title}</span>

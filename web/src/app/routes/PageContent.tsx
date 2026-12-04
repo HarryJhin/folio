@@ -485,6 +485,11 @@ export function PageContent({ id, embedded = false }: PageContentProps) {
                   : ({ mode, startEditing, reviewedMarkdown }) => (
                       <>
                         {/* Under the title, not in the chrome row: the chrome row is hidden in reading mode, and the reader is who this is for. */}
+                        {editable && data.publishIssue && mode !== 'reading' && (
+                          <p role="status" className="mb-2 text-sm text-amber-800 dark:text-amber-300">
+                            {t(`publicSite.publishIssue.${data.publishIssue}`)}
+                          </p>
+                        )}
                         {data.verification && data.verification.state !== 'unverified' && (
                           <div className="mb-1">
                             <VerificationBadge verification={data.verification} />

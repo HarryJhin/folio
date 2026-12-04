@@ -14,6 +14,7 @@
 export interface MarkdownPublicSite {
   /** The published space's slug. */
   space: string;
+  blog?: boolean;
   /** The in-app URL of one page of this site. */
   pageUrl: (pageId: string) => string;
   /** The in-app URL of the site's home. */

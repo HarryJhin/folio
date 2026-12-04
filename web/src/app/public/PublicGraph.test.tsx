@@ -43,7 +43,8 @@ const GRAPH: GraphResponse = {
   truncated: false,
   limit: 2000,
 };
-vi.mock('../api', () => ({ api: { getPublicGraph: () => Promise.resolve(GRAPH) } }));
+const getPublicGraph = vi.fn(() => Promise.resolve(GRAPH));
+vi.mock('../api', () => ({ api: { getPublicGraph: () => getPublicGraph() } }));
 
 const { PublicGraph } = await import('./PublicGraph');
 
@@ -56,6 +57,7 @@ beforeAll(async () => {
 afterEach(() => {
   cleanup();
   canvasSpy.mockClear();
+  getPublicGraph.mockClear();
   localStorage.clear();
 });
 
@@ -63,6 +65,14 @@ const lastCanvas = () => canvasSpy.mock.calls.at(-1)![0] as CanvasProps;
 const colourOf = (id: string) => lastCanvas().nodes.find((n) => n.id === id)?.color;
 
 describe('PublicGraph legend', () => {
+  it('fetches the current public graph even if a blog graph was just cached', async () => {
+    const client = new QueryClient();
+    client.setQueryData(['public-site', SITE.space, 'graph'], { ...GRAPH, nodes: [], links: [] });
+    render(<QueryClientProvider client={client}><MemoryRouter><PublicGraph site={{ ...SITE, postSlugs: {} }} /></MemoryRouter></QueryClientProvider>);
+    await waitFor(() => expect(screen.getByTestId('graph-canvas').textContent).toContain('guides'));
+    expect(getPublicGraph).toHaveBeenCalledTimes(1);
+  });
+
   it('shows one group at a time with its folder page and its colour, brings a group forward under the pointer, and shows everything again', async () => {
     render(
       <QueryClientProvider client={new QueryClient()}>

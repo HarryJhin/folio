@@ -4,7 +4,7 @@
  * advertise them without importing the module that renders them.
  */
 import type { SiteSettings } from '../shared/contracts.js';
-import { siteIndexable, type PublicSpace } from './publicSites.js';
+import { canonicalPageUrl, siteIndexable, type PublicSpace } from './publicSites.js';
 import type { PageIndexEntry } from './storage.js';
 
 /** The page kinds that read as text; forms, PDF/office files and artifacts have nothing useful to give an agent. */
@@ -16,8 +16,8 @@ export function llmsEnabled(record: Pick<PublicSpace, 'indexing'>, site: Pick<Si
 }
 
 /** `<base>/p/<id>.md`; the home page is `<base>/index.md`. `base` has no trailing slash. */
-export function markdownPageUrl(base: string, pageId: string, homePageId: string | null): string {
-  return pageId === homePageId ? `${base}/index.md` : `${base}/p/${encodeURIComponent(pageId)}.md`;
+export function markdownPageUrl(base: string, pageId: string, homePageId: string | null, postSlug?: string): string {
+  return pageId === homePageId ? `${base}/index.md` : `${canonicalPageUrl(base, pageId, null, postSlug)}.md`;
 }
 
 export function llmsTxtUrl(base: string): string {
