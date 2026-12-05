@@ -1,0 +1,17 @@
+.cm-md-inline-widget {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+.cm-md-inline-widget > .folio-markdown,
+.cm-md-inline-widget > .folio-markdown > .folio-md-segment,
+.cm-md-inline-widget > .folio-markdown > .folio-md-segment > p {
+  display: contents;
+}
+
+.cm-md-block-markdown > .folio-markdown {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}

@@ -50,6 +50,7 @@ interface DirectiveNode {
 }
 
 function findPagetreeDirectives(text: string): DirectiveSpan[] {
+  if (!text.includes(':pagetree')) return [];
   const tree = unified().use(remarkParse).use(remarkDirective).parse(text) as Root;
   const spans: DirectiveSpan[] = [];
   visit(tree, (node) => {

@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { keepTitleSlot, placeTitleSlot, titleSlot } from './title-slot';
+import { keepTitleSlot, placeTitleSlot, pageSlot } from './title-slot';
 
 function host(): HTMLElement {
   const el = document.createElement('div');
@@ -63,7 +63,7 @@ describe('titleSlot (live / source)', () => {
   function view(doc: string, slot: HTMLElement): EditorView {
     const parent = document.createElement('div');
     document.body.append(parent);
-    const v = new EditorView({ state: EditorState.create({ doc, extensions: [titleSlot(slot)] }), parent });
+    const v = new EditorView({ state: EditorState.create({ doc, extensions: [pageSlot(slot, 'under-title')] }), parent });
     views.push(v);
     return v;
   }

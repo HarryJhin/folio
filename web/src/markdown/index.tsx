@@ -1,42 +1,26 @@
+import { followPageLink, followWikilink } from './followPageLink';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
-import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import type { PageMeta } from '@shared/contracts';
-import { splitMermaidFences } from '@shared/markdownFences';
-import { stripFrontmatter } from './frontmatter';
-import { isMdxPagePath, mdxToMarkdown } from '@shared/mdxMarkdown';
-import { splitPagetreeDirectives } from './pagetreeSplit';
-import { splitFormDirectives } from './formSplit';
-import { renderMarkdownToHtml } from './pipeline';
-import { extractHeadings, HEADING_ID_PREFIX } from './headings';
-import { createHeadingIdCursor } from './headingIds';
-import { EmbedView } from './EmbedView';
-import { renderMath } from './math';
-import { attachCodeBlockChrome, copyCodeBlock, highlightCodeBlocks } from './codeBlocks';
-import { requestSearch } from './searchEvent';
+import { isMdxPagePath } from '@shared/mdxMarkdown';
+import { HEADING_ID_PREFIX } from './headings';
+import type { RenderOptions } from './pipeline';
+import { ReadingDocument } from './readingDocument';
+import { ReadingSelection } from './ReadingSelection';
+import { ReadingHtmlRegion } from './ReadingHtmlRegion';
+import { copyCodeBlock } from './codeBlocks';
+import { WikilinkOffer, type CreateWikilinkPage } from './WikilinkOffer';
 import {
   cachedPageLinks,
   fetchPageLinks,
   WIKILINKS_PENDING,
   WIKILINKS_UNAVAILABLE,
   wikilinkContextFromLinks,
-  wikilinkCreateTarget,
   type WikilinkContext,
-  type WikilinkCreateTarget,
 } from './wikilinks';
-import { applyCollapseState, readCollapsedSlugs, writeCollapsedSlugs } from './collapsible';
-import { createTableIndexCursor } from './tables';
-import { createNoteIdCursor } from './noteIds';
-import { createTodoCursor } from './todoMarks';
-import {
-  applyTableFitState,
-  measureWideTables,
-  readTableScrollOverrides,
-  writeTableScrollOverrides,
-  applyTablePinState,
-} from './tableFit';
+import { readCollapsedSlugs, writeCollapsedSlugs } from './collapsible';
+import { readTableScrollOverrides, writeTableScrollOverrides } from './tableFit';
 import { readUnpinnedTables, writeUnpinnedTables } from './tablePin';
 import { ensureMentionIndex, mentionName, onMentionsLoaded } from './mentionIndex';
 import { onFolioLinkSettled } from './folioLinkIndex';
@@ -62,6 +46,7 @@ export type { MarkdownPublicSite } from './publicSite';
 
 export interface MarkdownProps {
   markdown: string;
+  live?: boolean;
   space: string;
   /** Path of the page being rendered, relative to the space root. */
   pagePath: string;
@@ -101,7 +86,7 @@ export interface MarkdownProps {
    * the page does not exist.
    */
   canCreate?: boolean;
-  onCreatePage?: (input: { parentPath: string; title: string; fileStem: string }) => Promise<Pick<PageMeta, 'id' | 'space'>>;
+  onCreatePage?: CreateWikilinkPage;
   /**
    * Set by EmbedView when this is a note drawn inside another page
    * (`![[Note]]`): `depth` is the nesting level, `chain` the ids of the pages it
@@ -171,20 +156,7 @@ function findAnchor(root: HTMLElement, hash: string): HTMLElement | null {
   return null;
 }
 
-/**
- * Reading-view renderer: unified/remark/rehype pipeline for everything
- * except ```mermaid fences (rendered as real <MermaidBlock> islands), GFM
- * alerts, sanitized raw HTML, and relative link/image resolution. Used both
- * for the page reading route and by the editor's "reading" mode.
- */
-interface EmbedHost {
-  el: HTMLElement;
-  pageId: string;
-  fragment: string | null;
-  label: string;
-}
-
-export function Markdown({ markdown, space, pagePath, pageId, shareLinksPageId, shareToken, publicSite, canCreate, onCreatePage, embedded, codeCopy = true }: MarkdownProps) {
+export function Markdown({ markdown, live = false, space, pagePath, pageId, shareLinksPageId, shareToken, publicSite, canCreate, onCreatePage, embedded, codeCopy = true }: MarkdownProps) {
   const navigate = useNavigate();
   const location = useLocation();
   // What belongs to the page being SHOWN: its saved collapse/table state and its backlinks. A note drawn inside another page has neither.
@@ -222,10 +194,8 @@ export function Markdown({ markdown, space, pagePath, pageId, shareLinksPageId, 
   // Wiki links, inline Markdown links and reference definitions may all use the page's index.
   const hasLinks = markdown.includes('[[') || markdown.includes('![') || /\][(\[:]/.test(markdown);
   const wikilinks = useWikilinkContext(shareToken ? shareLinksPageId : pageId, publicSite?.space, shareToken, hasLinks, wikilinkRetry, publicSite?.blog);
-  const [embedHosts, setEmbedHosts] = useState<EmbedHost[]>([]);
   // A click on a link to a page that does not exist: what it would create.
-  const [offer, setOffer] = useState<{ name: string; target: WikilinkCreateTarget | null } | null>(null);
-  const [creating, setCreating] = useState(false);
+  const [missingName, setMissingName] = useState<string | null>(null);
 
   useEffect(() => () => clearTimeout(hintTimer.current), []);
 
@@ -283,156 +253,22 @@ export function Markdown({ markdown, space, pagePath, pageId, shareLinksPageId, 
     setUnpinnedTables(ownPageId ? readUnpinnedTables(ownPageId) : new Set());
   }, [ownPageId]);
 
-  // Round 13: ::pagetree{depth=N} directives are pulled out the same way
-  // ```mermaid fences already are (splitPagetreeDirectives runs on
-  // splitMermaidFences's own output) — both need a real React island instead
-  // of the string-based rehype pipeline.
-  // An `.mdx` page is rewritten into plain Markdown first (shared/mdxMarkdown.ts): ESM lines out, JSX components as labelled boxes.
-  const isMdx = isMdxPagePath(pagePath);
-  const segments = useMemo(
-    () => splitFormDirectives(splitPagetreeDirectives(splitMermaidFences(isMdx ? mdxToMarkdown(stripFrontmatter(markdown)) : markdown))),
-    [markdown, isMdx],
-  );
-  const headings = useMemo(() => extractHeadings(markdown), [markdown]);
-  const rendered = useMemo(() => {
-    // A note embedded in another page keeps its heading ids to itself: the host's outline and `#heading` links look ids up by slug.
-    const cursor = createHeadingIdCursor(
-      isEmbedded && pageId ? headings.map((heading) => ({ ...heading, slug: `embed-${pageId}-${heading.slug}` })) : headings,
-    );
-    // Same reasoning as `cursor` above, for the fit/scroll toggle's
-    // per-table index instead of heading ids — see tables.ts's
-    // TableIndexCursor doc comment.
-    const tableCursor = createTableIndexCursor();
-    // Same reasoning again, for the notes panel's data-note-index (noteIds.ts) —
-    // a bare counter, so it needs no precomputed list the way `cursor` above does.
-    const noteCursor = createNoteIdCursor();
-    // And for the TODO highlight's data-todo-index (todoMarks.ts).
-    const todoCursor = createTodoCursor();
-    // Undefined until this space's list has loaded at least once (initial
-    // render, or a space with no mentionable users at all) — rehypeMentions
-    // treats that as "leave every @handle as plain text", the same thing an
-    // unknown handle already gets.
-    const mentionLookup = (handle: string) => mentionName(space, handle);
-    // window.location.origin — undefined only outside a browser (SSR/most
-    // tests), where rehypeFolioPageLinks then only ever matches a
-    // root-relative `/s/...` href, never an absolute one (see its own doc
-    // comment / parseFolioLink).
-    const origin = typeof window !== 'undefined' ? window.location.origin : undefined;
-    return segments.map((segment) => {
-      if (segment.type === 'mermaid' || segment.type === 'base' || segment.type === 'pagetree' || segment.type === 'form-embed') return segment;
-      const html = renderMarkdownToHtml(
-        segment.value,
-        {
-          space,
-          pagePath,
-          shareToken,
-          pageId: shareLinksPageId ?? pageId,
-          mentionLookup,
-          origin,
-          publicSite,
-          wikilinks,
-          pageUrl: publicSite?.pageUrl,
-          embedsEnabled: !shareToken,
-          tagsClickable: !shareToken && !publicSite,
-          embedded: isEmbedded,
-        },
-        cursor,
-        tableCursor,
-        noteCursor,
-        todoCursor,
-      );
-      return {
-        type: 'html' as const,
-        html,
-        // Built ONCE here rather than inline in the JSX below as
-        // `dangerouslySetInnerHTML={{ __html: segment.html }}`, on purpose:
-        // react-dom's DOM diff for this prop compares the `{ __html }`
-        // wrapper OBJECT by reference (`nextProp !== lastProp`), not the
-        // `__html` string inside it by content (checked directly against
-        // node_modules/react-dom's update path — the generic per-tag
-        // property loop, not a dangerouslySetInnerHTML-specific one). An
-        // object literal written inline in JSX is a brand-new object on
-        // every evaluation, so React would call `.innerHTML = ...` again on
-        // EVERY re-render of <Markdown>, for ANY reason — a table toggle
-        // click, a collapse toggle, the mentionable list's fetch finishing —
-        // even when the html string is byte-identical, wiping every DOM
-        // mutation collapsible.ts/tableFit.ts made after mount. For the
-        // table toggle specifically that would also destroy and recreate
-        // the very button the reader just clicked/activated, dropping
-        // keyboard focus off it entirely. Building this object once here,
-        // as part of the SAME memo that produces `html`, keeps its
-        // reference stable across any re-render that leaves `rendered`
-        // itself untouched — which is what lets React correctly bail.
-        innerHtmlProp: { __html: html },
-      };
-    });
-    // mentionsVersion isn't read above (mentionLookup reads mentionIndex.ts's
-    // own module cache directly) — it's only in this list to force a re-run
-    // once the space's list finishes loading after an already-rendered pass.
-    //
-    // i18n.language isn't read above either, same reasoning: renderMarkdownToHtml
-    // resolves a couple of strings straight from the i18next singleton at call
-    // time (alerts.ts's alert labels, round 22; directiveFallback.ts's
-    // ::pagetree fallback text) rather than through this component's own `t`,
-    // since that pipeline runs as a plain unified transform, not a component —
-    // see alerts.ts's own doc comment. Without this dependency, switching the
-    // UI language while a page with either is already on screen wouldn't
-    // re-run this memo at all (nothing else in the array would have changed),
-    // leaving those specific strings stuck in the PREVIOUS language until the
-    // next unrelated re-render of this same content.
-    //
-    // linksVersion, same reasoning as mentionsVersion above: rehypeFolioPageLinks
-    // reads folioLinkIndex.ts's own module cache directly (resolvedFolioLink),
-    // this is only here to force the SECOND pass that shows a title once it lands.
-    //
-    // wikilinks, same reasoning: the page's link answers arrive after the first render.
-  }, [segments, headings, space, pagePath, shareToken, publicSite, mentionsVersion, linksVersion, wikilinks, isEmbedded, pageId, shareLinksPageId, i18n.language]);
+  const renderer = useMemo(() => new ReadingDocument(live, isEmbedded ? pageId : undefined), [live, isEmbedded, space, pageId, pagePath]);
+  const renderOptions = useMemo<RenderOptions>(() => ({
+    space, pagePath, shareToken, pageId: shareLinksPageId ?? pageId,
+    mentionLookup: handle => mentionName(space, handle),
+    origin: typeof window !== 'undefined' ? window.location.origin : undefined,
+    publicSite, wikilinks, pageUrl: publicSite?.pageUrl, embedsEnabled: !shareToken,
+    tagsClickable: !shareToken && !publicSite, embedded: isEmbedded,
+  }), [
+    space, pagePath, shareToken, shareLinksPageId, pageId, publicSite, wikilinks,
+    isEmbedded, mentionsVersion, linksVersion, i18n.language,
+  ]);
+  const rendered = useMemo(() => renderer.render(markdown, isMdxPagePath(pagePath), renderOptions), [renderer, markdown, pagePath, renderOptions]);
 
-  // The collapsible wrapper/body/stub structure is baked into `rendered`'s
-  // HTML by the pipeline's rehypeCollapsibleSections — this only ever
-  // toggles one class on elements living inside a dangerouslySetInnerHTML
-  // region, safe from React's own reconciliation (see collapsible.ts).
   useEffect(() => {
-    if (containerRef.current) applyCollapseState(containerRef.current, collapsedSlugs);
-  }, [collapsedSlugs, rendered]);
-
-  // Hover cards for glossary terms. Re-attached whenever `rendered` produces
-  // fresh DOM — the handlers are delegated on the container, so this is one
-  // listener pair per render, not one per term.
-  useEffect(() => {
-    if (!containerRef.current) return;
-    return attachGlossaryTooltips(containerRef.current);
+    if (containerRef.current) return attachGlossaryTooltips(containerRef.current);
   }, [rendered]);
-
-  // Embedded notes (`![[Note]]`): rehypeOfmLinks leaves a placeholder per resolvable embed; each gets an <EmbedView> portal. Hosts that belong to a note embedded further down are theirs (that <Markdown> collects them), hence the closest() check.
-  useEffect(() => {
-    const root = containerRef.current;
-    if (!root) return;
-    const hosts: EmbedHost[] = [];
-    for (const el of Array.from(root.querySelectorAll<HTMLElement>('[data-folio-embed]'))) {
-      if (el.closest('.folio-markdown') !== root) continue;
-      hosts.push({
-        el,
-        pageId: el.dataset.folioEmbed ?? '',
-        fragment: el.dataset.embedFragment ?? null,
-        label: el.dataset.embedLabel ?? '',
-      });
-      el.textContent = ''; // the label was only for the moment before the note arrives
-    }
-    setEmbedHosts(hosts);
-  }, [rendered]);
-
-  // Formulas (`$x$`): KaTeX, loaded the first time a page has one (math.ts).
-  useEffect(() => {
-    if (containerRef.current) void renderMath(containerRef.current);
-  }, [rendered]);
-
-  useEffect(() => {
-    const root = containerRef.current;
-    if (!root) return;
-    attachCodeBlockChrome(root, codeCopy ? { copy: t('code.copy'), copied: t('code.copied') } : null);
-    void highlightCodeBlocks(root);
-  }, [rendered, i18n.language, codeCopy]);
 
   // A wikilink the index has no row for yet (the page was edited a moment ago): ask again, a couple of times.
   useEffect(() => {
@@ -455,45 +291,6 @@ export function Markdown({ markdown, space, pagePath, pageId, shareLinksPageId, 
     scrolledFor.current = key;
     target.scrollIntoView?.({ block: 'start' });
   }, [rendered, location.hash, pageId, isEmbedded]);
-
-  // Fit/scroll toggle (tableFit.ts): measure THEN apply, always together, in
-  // ONE effect, even though `rendered`'s own `innerHtmlProp` fix (see that
-  // memo's comment above) means a click no longer forces react-dom to reset
-  // this region's innerHTML behind our backs. Splitting these into two
-  // effects with different dependency arrays (measure only when `rendered`
-  // produced fresh DOM, apply on every override change) is the more
-  // "obviously correct" design and was the first one tried — but it depends
-  // on that innerHTML-stability invariant holding, which took a real
-  // debugging session to even discover was at risk (react-dom compares
-  // dangerouslySetInnerHTML's `{ __html }` wrapper by reference, not by the
-  // string inside it — an easy thing for a future edit to this file to
-  // silently reintroduce, e.g. by building that object inline again). If it
-  // ever does regress, a measure-only-on-`rendered`-change effect would
-  // simply never re-run to notice the DOM got reset, and the toggle would
-  // silently stop doing anything — a much worse failure mode than the
-  // redundant-but-harmless extra measurement a combined effect performs on
-  // every click. Measuring fresh on every run this effect makes costs
-  // nothing a human would notice (a handful of scrollWidth reads on a click)
-  // and is always correct regardless: whatever reset would have invalidated
-  // a cached measurement also reverts the table to auto layout, so there is
-  // never a "measuring while already fixed" case to guard against.
-  useEffect(() => {
-    if (!containerRef.current) return;
-    measureWideTables(containerRef.current);
-    applyTableFitState(containerRef.current, tableScrollOverrides, {
-      switchToScroll: t('table.switchToScroll'),
-      switchToFit: t('table.switchToFit'),
-    });
-    // Pin runs AFTER fit: fixed layout changes the table's height.
-    applyTablePinState(containerRef.current, unpinnedTables, {
-      unpin: t('table.unpinScroll'),
-      pin: t('table.pinScroll'),
-    });
-    // i18n.language is listed for the same reason `rendered`'s own memo
-    // lists it (see that comment): the button's aria-label is resolved via
-    // `t()` at the time this effect runs, not through a binding React would
-    // otherwise re-render on its own.
-  }, [rendered, tableScrollOverrides, unpinnedTables, i18n.language]);
 
   function showHint(message: string) {
     clearTimeout(hintTimer.current);
@@ -531,22 +328,7 @@ export function Markdown({ markdown, space, pagePath, pageId, shareLinksPageId, 
     });
   }
 
-  async function createFromOffer() {
-    if (!offer?.target || !onCreatePage) return;
-    setCreating(true);
-    try {
-      const created = await onCreatePage({ parentPath: offer.target.parentPath, title: offer.target.stem, fileStem: offer.target.stem });
-      setOffer(null);
-      navigate(`/s/${created.space}/p/${created.id}`);
-    } catch {
-      setOffer(null);
-      showHint(t('wikilink.createFailed'));
-    } finally {
-      setCreating(false);
-    }
-  }
-
-  async function handleClick(event: MouseEvent<HTMLDivElement>) {
+  function handleClick(event: MouseEvent<HTMLDivElement>) {
     const target = event.target as HTMLElement;
     // A click inside a note embedded further down belongs to that <Markdown> (React bubbles it to us through the portal too).
     if (target.closest('.folio-markdown') !== event.currentTarget) return;
@@ -586,158 +368,68 @@ export function Markdown({ markdown, space, pagePath, pageId, shareLinksPageId, 
       return;
     }
 
-    // Round 22.09.2026: a pasted Folio page URL, already resolved to a
-    // title by rehypeFolioLinks.ts — the app route is baked into the
-    // attribute itself (folioLinkNavPath), so unlike data-folio-link below
-    // this needs no /api/resolve round-trip at click time at all.
-    // Obsidian constructs (shared/ofm): a `#tag` chip opens the search, `[[#Heading]]` scrolls here, a link to a page that
-    // does not exist offers to create it, one whose answer has not come yet does nothing.
-    const tagChip = target.closest<HTMLElement>('a[data-folio-tag]');
-    if (tagChip) {
+    if (followWikilink(target, hash => {
+      if (containerRef.current) findAnchor(containerRef.current, hash)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    }, setMissingName)) {
       event.preventDefault();
-      requestSearch(`tag:${tagChip.dataset.folioTag ?? ''}`);
       return;
     }
-    const selfLink = target.closest<HTMLElement>('a[data-wikilink-self]');
-    if (selfLink) {
+    const anchor = target.closest<HTMLAnchorElement>('a');
+    if (anchor && followPageLink(anchor, { space, shareToken, publicSite, navigate, showHint })) {
       event.preventDefault();
-      const el = containerRef.current ? findAnchor(containerRef.current, selfLink.dataset.wikilinkSelf ?? '') : null;
-      el?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
-      return;
-    }
-    const wikilink = target.closest<HTMLElement>('a[data-wikilink-state="pending"], a[data-wikilink-state="unresolved"], div.folio-embed--unresolved');
-    if (wikilink) {
-      event.preventDefault();
-      if (wikilink.dataset.wikilinkState === 'unresolved') {
-        const name = wikilink.dataset.wikilink ?? '';
-        setOffer({ name, target: canCreate && onCreatePage ? wikilinkCreateTarget(pagePath, name) : null });
-      }
-      return;
-    }
-
-    const navAnchor = target.closest<HTMLAnchorElement>('a[data-folio-nav]');
-    if (navAnchor) {
-      event.preventDefault();
-      navigate(navAnchor.getAttribute('data-folio-nav') ?? '/');
-      return;
-    }
-
-    const anchor = target.closest<HTMLAnchorElement>('a[data-folio-link]');
-    if (!anchor) return;
-    // An extensionless link (`../getting-started`, `../LICENSE`) may name a page
-    // or a plain file: the page wins when one resolves, otherwise the raw-file
-    // link the anchor carries (relativeLinks.ts) opens exactly as it always did.
-    const fileFallback = anchor.hasAttribute('data-folio-file');
-    // A share guest cannot resolve pages at all: the file link, as before.
-    if (shareToken && fileFallback) return;
-    event.preventDefault();
-    const relPath = anchor.getAttribute('data-folio-link') ?? '';
-    const notFound = () => {
-      if (fileFallback) window.open(anchor.href, '_blank', 'noopener,noreferrer');
-      else showHint(t('link.notFound', { path: relPath }));
-    };
-
-    // Public site: a relative page link resolves through the anonymous route
-    // (the session-only /api/resolve below would 401) and lands on the site's URL
-    // for that page, in path or host mode alike.
-    if (publicSite) {
-      try {
-        navigate(publicSite.pageUrl(await publicSite.resolvePath(relPath)));
-      } catch {
-        notFound();
-      }
-      return;
-    }
-
-    // Round 8: a share link grants access to exactly the ONE page it was
-    // created for — /api/resolve requires a real session (server-side
-    // session.requireSpaceRole) and would just 401 for an anonymous guest.
-    // Never make that call from the public route; shareToken's presence IS
-    // "we're rendering on /share/:token" (SharedPageView always passes it).
-    if (shareToken) {
-      showHint(t('link.shareUnavailable'));
-      return;
-    }
-
-    try {
-      const res = await fetch(`/api/resolve?space=${encodeURIComponent(space)}&path=${encodeURIComponent(relPath)}`);
-      if (!res.ok) throw new Error('unresolved');
-      const meta = (await res.json()) as PageMeta;
-      navigate(`/s/${meta.space}/p/${meta.id}`);
-    } catch {
-      notFound();
     }
   }
 
   return (
     <div className="folio-markdown" ref={containerRef} onClick={handleClick}>
-      {rendered.map((segment, index) =>
-        segment.type === 'mermaid' ? (
-          <div className="folio-mermaid-segment" key={index}>
-            <MermaidBlock code={segment.code} />
-          </div>
-        ) : segment.type === 'base' ? (
-          <div className="folio-base-segment" key={index}>
-            {/* A share guest gets a note. A public visitor gets the view over the public pages, run through the page's own block. */}
-            {shareToken || (publicSite && !pageId) ? (
-              <p className="text-sm text-neutral-400 dark:text-neutral-500">{t('base.unavailable')}</p>
-            ) : (
-              <Suspense fallback={null}>
-                <BaseEmbed source={segment.code} space={space} pageId={pageId} {...(publicSite ? { run: 'publicBlock' as const, pageHref: publicSite.pageUrl, blog: publicSite.blog } : {})} />
-              </Suspense>
-            )}
-          </div>
-        ) : segment.type === 'pagetree' ? (
-          <div className="folio-pagetree-segment" key={index}>
-            {/* No pageId: same contexts that hide backlinks (a history-version
-                preview, a synthetic folder listing, or the public share route
-                — see this prop's own doc comment) have no "whose subtree"
-                to fetch either. Shows the same empty-state copy rather than
-                attempting a fetch against a blank id. */}
-            {pageId && !publicSite ? <PageTree pageId={pageId} depth={segment.depth} /> : (
-              <p className="text-sm text-neutral-400 dark:text-neutral-500">{t('pagetree.empty')}</p>
-            )}
-          </div>
-        ) : segment.type === 'form-embed' ? (
-          <div className="folio-form-embed-segment" key={index}>
-            {/* A form is filled in inside Folio; an anonymous reader of a public site gets a neutral note. */}
-            {publicSite ? (
-              <p className="text-sm text-neutral-400 dark:text-neutral-500">{t('form.publicUnavailable')}</p>
-            ) : (
-              <FormEmbed pageId={segment.pageId} />
-            )}
-          </div>
-        ) : segment.html.trim() === '' ? null : (
-          <div className="folio-md-segment" key={index} dangerouslySetInnerHTML={segment.innerHtmlProp} />
-        ),
-      )}
-      {ownPageId && !publicSite && <Backlinks pageId={ownPageId} />}
-      {embedHosts.map((host, hostIndex) =>
-        createPortal(
-          <EmbedView
-            pageId={host.pageId}
-            fragment={host.fragment}
-            label={host.label}
-            depth={(embedded?.depth ?? 0) + 1}
-            chain={embedded ? embedded.chain : pageId ? [pageId] : []}
-            publicSite={publicSite}
-          />,
-          host.el,
-          `${hostIndex}|${host.pageId}|${host.fragment ?? ''}`,
-        ),
-      )}
-      {offer && (
-        <div className="folio-offer" role="status">
-          <span>{t('wikilink.notFound', { name: offer.name })}</span>
-          {offer.target && (
-            <button type="button" disabled={creating} onClick={() => void createFromOffer()}>
-              {creating ? t('wikilink.creating') : t('wikilink.create', { name: offer.target.stem })}
-            </button>
-          )}
-          <button type="button" className="folio-offer__close" aria-label={t('image.close')} onClick={() => setOffer(null)}>
-            ×
-          </button>
-        </div>
+      <ReadingSelection enabled={live} root={containerRef} key={pageId ?? pagePath}>
+        {rendered.map(segment =>
+          segment.type === 'mermaid' ? (
+            <div className="folio-mermaid-segment" key={segment.key}>
+              <MermaidBlock code={segment.code} />
+            </div>
+          ) : segment.type === 'base' ? (
+            <div className="folio-base-segment" key={segment.key}>
+              {/* A share guest gets a note. A public visitor gets the view over the public pages, run through the page's own block. */}
+              {shareToken || (publicSite && !pageId) ? (
+                <p className="text-sm text-neutral-400 dark:text-neutral-500">{t('base.unavailable')}</p>
+              ) : (
+                <Suspense fallback={null}>
+                  <BaseEmbed source={segment.code} space={space} pageId={pageId} {...(publicSite ? { run: 'publicBlock' as const, pageHref: publicSite.pageUrl, blog: publicSite.blog } : {})} />
+                </Suspense>
+              )}
+            </div>
+          ) : segment.type === 'pagetree' ? (
+            <div className="folio-pagetree-segment" key={segment.key}>
+              {/* No pageId: same contexts that hide backlinks (a history-version
+                  preview, a synthetic folder listing, or the public share route
+                  — see this prop's own doc comment) have no "whose subtree"
+                  to fetch either. Shows the same empty-state copy rather than
+                  attempting a fetch against a blank id. */}
+              {pageId && !publicSite ? <PageTree pageId={pageId} depth={segment.depth} /> : (
+                <p className="text-sm text-neutral-400 dark:text-neutral-500">{t('pagetree.empty')}</p>
+              )}
+            </div>
+          ) : segment.type === 'form-embed' ? (
+            <div className="folio-form-embed-segment" key={segment.key}>
+              {/* A form is filled in inside Folio; an anonymous reader of a public site gets a neutral note. */}
+              {publicSite || shareToken ? (
+                <p className="text-sm text-neutral-400 dark:text-neutral-500">{t('form.publicUnavailable')}</p>
+              ) : (
+                <FormEmbed pageId={segment.pageId} />
+              )}
+            </div>
+          ) : segment.innerHtmlProp.__html.trim() === '' ? null : (
+            <ReadingHtmlRegion live={live} key={segment.key} innerHtmlProp={segment.innerHtmlProp} codeCopy={codeCopy}
+              collapsedSlugs={collapsedSlugs} tableScrollOverrides={tableScrollOverrides} unpinnedTables={unpinnedTables}
+              pageId={pageId} embedded={embedded} publicSite={publicSite} />
+          ),
+        )}
+      </ReadingSelection>
+      {ownPageId && !publicSite && !shareToken && <Backlinks pageId={ownPageId} />}
+      {missingName !== null && (
+        <WikilinkOffer name={missingName} pagePath={pagePath} createPage={canCreate ? onCreatePage : undefined}
+          close={() => setMissingName(null)} showHint={showHint} />
       )}
       {hint && (
         <div className="folio-hint" role="status">

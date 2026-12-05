@@ -1,15 +1,5 @@
 // @vitest-environment jsdom
-/**
- * The editor's chrome row: which mode a page opens in, in what order the
- * three buttons stand, and what else is allowed on that row (rounds 21-22, and
- * round 27's connection dot and command-panel button).
- *
- * The collab session is mocked as "not connected yet", which is enough for
- * every question here and keeps a real CodeMirror/Yjs stack out of the test:
- * reading mode renders markdown, the other two render the connecting hint, and
- * the chrome row is the same either way.
- */
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -18,8 +8,7 @@ import { initReactI18next } from 'react-i18next';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
-// Type-only: erased, so it does not pull the module in before i18next is ready.
-import type { EditorMode } from './index';
+import { EditorView } from '@codemirror/view';
 
 /**
  * `vi.hoisted` because the mock factory below is hoisted above every import and
@@ -60,7 +49,6 @@ const { PageEditor } = await import('./index');
 // exercised in pin-toolbar-hotkey.dom.test.ts, on the same channel.
 const { toggleToolbarPinned, toolbarHotkeyLabel, toolbarPinnedNow } = await import('./pin-toolbar');
 
-const MODE_KEY = 'folio.editor.mode';
 const TOOLBAR_KEY = 'folio.editor.toolbar';
 
 beforeAll(() => {
@@ -69,34 +57,12 @@ beforeAll(() => {
 
 const mounted: Array<{ root: Root; container: HTMLElement }> = [];
 
-/**
- * jsdom ships no `matchMedia` at all, so the editor's own guard treats every
- * test as a desktop unless a test says otherwise — which is what keeps the
- * three-button assertions below meaningful. `compactViewport()` is the phone.
- */
-function stubMatchMedia(matches: boolean): void {
-  const listeners = new Set<() => void>();
-  Object.defineProperty(window, 'matchMedia', {
-    configurable: true,
-    writable: true,
-    value: (media: string) => ({
-      media,
-      matches,
-      addEventListener: (_type: string, listener: () => void) => listeners.add(listener),
-      removeEventListener: (_type: string, listener: () => void) => listeners.delete(listener),
-    }),
-  });
-}
-
-const compactViewport = (): void => stubMatchMedia(true);
-
 afterEach(() => {
   for (const { root, container } of mounted.splice(0)) {
     act(() => root.unmount());
     container.remove();
   }
   document.querySelectorAll('.folio-tablemenu').forEach((menu) => menu.remove());
-  delete (window as { matchMedia?: unknown }).matchMedia;
   localStorage.clear();
   collab.status = 'connected';
   collab.peers = 0;
@@ -104,7 +70,7 @@ afterEach(() => {
 });
 
 function mount(
-  props: { readOnly?: boolean; chromeStart?: boolean; mode?: EditorMode; title?: string; lightFootprint?: boolean; slots?: boolean | 'by-mode' } = {},
+  props: { readOnly?: boolean; chromeStart?: boolean; title?: string; lightFootprint?: boolean; slots?: boolean } = {},
 ): HTMLElement {
   const container = document.createElement('div');
   document.body.append(container);
@@ -124,19 +90,8 @@ function mount(
             title={props.title}
             lightFootprint={props.lightFootprint}
             collabUrl="ws://localhost/collab"
-            readOnly={props.readOnly}
-            defaultMode={props.mode}
-            underTitle={
-              props.slots === 'by-mode'
-                ? ({ mode, startEditing }) => (
-                    <button type="button" data-testid="under" onClick={startEditing}>
-                      Under in {mode}
-                    </button>
-                  )
-                : props.slots
-                  ? <div data-testid="under">Properties (2)</div>
-                  : undefined
-            }
+            readOnly={props.readOnly ?? false}
+            underTitle={props.slots ? <div data-testid="under">Properties (2)</div> : undefined}
             chromeStart={props.chromeStart ? <button type="button">Add a cover</button> : undefined}
           />
         </QueryClientProvider>
@@ -146,309 +101,109 @@ function mount(
   return container;
 }
 
-const modeButtons = (container: HTMLElement): HTMLButtonElement[] =>
-  Array.from(container.querySelectorAll<HTMLButtonElement>('.folio-editor__mode'));
-
 const panelToggle = (container: HTMLElement): HTMLButtonElement | null =>
   container.querySelector<HTMLButtonElement>('.folio-editor__panel-toggle');
 
 const statusBadge = (container: HTMLElement): HTMLElement | null =>
   container.querySelector<HTMLElement>('.folio-editor__status');
 
-const activeMode = (container: HTMLElement): string | null =>
-  modeButtons(container).find((button) => button.getAttribute('aria-pressed') === 'true')?.textContent ?? null;
+function liveSession(text: string) {
+  const doc = new Y.Doc();
+  const ytext = doc.getText('content');
+  ytext.insert(0, text);
+  const user = { name: 'Tester', color: '#123456', colorLight: '#12345633' };
+  return { doc, ytext, provider: { awareness: new Awareness(doc) }, undoManager: new Y.UndoManager(ytext), user };
+}
 
-/**
- * The on-open title repair (docs-as-code compatibility test, 14.10.2026): a
- * page of a repository's docs folder whose title is front matter `title:` got
- * `# <file name>` written into it as soon as it was opened for editing.
- */
-describe('PageEditor title repair on open', () => {
-  function liveSession(text: string) {
-    const doc = new Y.Doc();
-    const ytext = doc.getText('content');
-    ytext.insert(0, text);
-    const user = { name: 'Tester', color: '#123456', colorLight: '#12345633' };
-    return { doc, ytext, provider: { awareness: new Awareness(doc) }, undoManager: new Y.UndoManager(ytext), user };
-  }
+describe('PageEditor document access', () => {
+  it('edits the opened document in place without choosing a mode or taking focus on arrival', () => {
+    const session = liveSession('# Page\n\nFirst paragraph');
+    collab.session = session;
+    localStorage.setItem('folio.editor.mode', 'source');
+    const container = mount();
+    const content = container.querySelector<HTMLElement>('.cm-content[contenteditable="true"]');
+    expect(content).not.toBeNull();
+    expect(document.activeElement).not.toBe(content);
+    expect(container.querySelector('.folio-editor__modes, .folio-editor__mode-menu')).toBeNull();
+    const view = EditorView.findFromDOM(content!)!;
+    act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: '.' }, userEvent: 'input.type' }));
+    expect(session.ytext.toString()).toBe('# Page\n\nFirst paragraph.');
+  });
 
-  it('gives a page without an H1 its title back in an ordinary space', () => {
+  it('reauthorizes the existing connection when a reader gains edit access', () => {
+    const session = liveSession('# Page body');
+    const provider = Object.assign(session.provider, { wsconnected: true, disconnect: vi.fn(), connect: vi.fn() });
+    collab.session = session;
+    function Page() {
+      const [readOnly, setReadOnly] = useState(true);
+      return <>
+        <button data-access onClick={() => setReadOnly(false)}>Grant access</button>
+        <PageEditor pageId="PAGE1" space="eng" pagePath="Page.md" collabUrl="ws://localhost/collab" readOnly={readOnly} />
+      </>;
+    }
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    mounted.push({ root, container });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    act(() => root.render(<MemoryRouter><QueryClientProvider client={client}><Page /></QueryClientProvider></MemoryRouter>));
+    expect(provider.disconnect).not.toHaveBeenCalled();
+    act(() => container.querySelector<HTMLButtonElement>('[data-access]')!.click());
+    expect(provider.disconnect).toHaveBeenCalledOnce();
+    expect(provider.connect).toHaveBeenCalledOnce();
+    expect(session.ytext.toString()).toBe('# Page body');
+  });
+
+  it('shows a reader the rendered body and leaves out editing controls', () => {
+    collab.session = liveSession('# Page body');
+    const container = mount({ readOnly: true, chromeStart: true });
+    expect(container.querySelector('.mock-markdown')?.textContent).toBe('# Page body');
+    expect(container.querySelector('[contenteditable=true], .folio-editor__panel-toggle, .folio-editor__chrome-start')).toBeNull();
+    expect(container.querySelector('.folio-editor__modes, .folio-editor__mode-menu')).toBeNull();
+    expect(container.querySelector('.folio-editor__readonly')).not.toBeNull();
+  });
+});
+
+describe('PageEditor title repair', () => {
+  it('leaves a legacy document alone on open and restores its missing title on the first edit', () => {
     const session = liveSession('Body without a heading.\n');
     collab.session = session;
-    mount({ mode: 'live', title: 'Page' });
-    expect(session.ytext.toString()).toBe('# Page\n\nBody without a heading.\n');
+    const container = mount({ title: 'Page' });
+    expect(session.ytext.toString()).toBe('Body without a heading.\n');
+    const view = EditorView.findFromDOM(container.querySelector('.cm-content')!)!;
+    act(() => view.dispatch({ changes: { from: 4, insert: ' text' }, userEvent: 'input.type' }));
+    expect(session.ytext.toString()).toBe('# Page\n\nBody text without a heading.\n');
+  });
+  it('waits for a local edit before repairing a title, including edits from a toolbar', () => {
+    const session = liveSession('Body');
+    collab.session = session;
+    const container = mount({ title: 'Page' });
+    const view = EditorView.findFromDOM(container.querySelector('.cm-content')!)!;
+    act(() => session.ytext.insert(4, ' from a peer'));
+    expect(session.ytext.toString()).toBe('Body from a peer');
+    act(() => view.dispatch({ changes: { from: 0, to: 4, insert: '**Body**' } }));
+    expect(session.ytext.toString()).toBe('# Page\n\n**Body** from a peer');
   });
 
   it('leaves an H1 below a blank line alone (no duplicate heading)', () => {
     const session = liveSession('\n# Tabs\n\nBody.\n');
     collab.session = session;
-    mount({ mode: 'live', title: 'Tabs' });
+    mount({ title: 'Tabs' });
     expect(session.ytext.toString()).toBe('\n# Tabs\n\nBody.\n');
   });
 
   it('inserts nothing in a light-footprint space', () => {
     const session = liveSession('Body without a heading.\n');
     collab.session = session;
-    const container = mount({ mode: 'live', title: 'Page', lightFootprint: true });
+    const container = mount({ title: 'Page', lightFootprint: true });
     expect(container.querySelector('.cm-editor')).not.toBeNull();
     expect(session.ytext.toString()).toBe('Body without a heading.\n');
   });
 });
 
-describe('PageEditor mode', () => {
-  it('opens a page in reading mode when the reader has never chosen', () => {
-    const container = mount();
-
-    expect(container.querySelector('.folio-editor')?.getAttribute('data-mode')).toBe('reading');
-    expect(activeMode(container)).toBe('Reading');
-    expect(container.querySelector('.mock-markdown')?.textContent).toBe('# Page body');
-  });
-
-  it('ignores a stored choice — every page opens in reading', () => {
-    // 17.09: the mode is no longer carried between pages. A link sent to a
-    // chat has to open in reading even for somebody who has just been editing.
-    localStorage.setItem(MODE_KEY, 'source');
-    const container = mount();
-
-    expect(container.querySelector('.folio-editor')?.getAttribute('data-mode')).toBe('reading');
-    expect(activeMode(container)).toBe('Reading');
-    expect(container.querySelector('.mock-markdown')?.textContent).toBe('# Page body');
-  });
-
-  it('ignores a stored value that is not a mode', () => {
-    localStorage.setItem(MODE_KEY, 'wysiwyg');
-    expect(mount().querySelector('.folio-editor')?.getAttribute('data-mode')).toBe('reading');
-  });
-
-  it('lists the modes reading first, then live, then source', () => {
-    // Round 25 renamed the middle one: "Live" said nothing about what it does.
-    expect(modeButtons(mount()).map((button) => button.textContent)).toEqual([
-      'Reading',
-      'Live edit',
-      'Source',
-    ]);
-  });
-
-  it('keeps the picked mode on this page, and carries it to no other', () => {
-    const container = mount();
-
-    act(() => modeButtons(container)[1].click());
-
-    expect(container.querySelector('.folio-editor')?.getAttribute('data-mode')).toBe('live');
-    // Nothing was written: the next page opens in reading again.
-    expect(localStorage.getItem(MODE_KEY)).toBeNull();
-  });
-
-  it('keeps the outer share-page scroll when the inner reader is not the real scroller', () => {
-    const container = mount();
-    const reading = container.querySelector<HTMLElement>('.folio-editor__reading')!;
-
-    container.style.overflowY = 'auto';
-    reading.style.overflowY = 'auto';
-    Object.defineProperties(container, {
-      clientHeight: { configurable: true, value: 600 },
-      scrollHeight: { configurable: true, value: 10_000 },
-    });
-    Object.defineProperties(reading, {
-      clientHeight: { configurable: true, value: 2_000 },
-      scrollHeight: { configurable: true, value: 2_000 },
-    });
-    container.scrollTop = 4_321;
-
-    act(() => modeButtons(container)[1].click());
-
-    expect(container.scrollTop).toBe(4_321);
-  });
-
-  it('shows no toggle at all to a reader who cannot edit', () => {
-    const container = mount({ readOnly: true });
-
-    expect(modeButtons(container)).toHaveLength(0);
-    expect(container.querySelector('.folio-editor__readonly')).not.toBeNull();
-  });
-});
-
-/**
- * Round 26. On the owner's phone the three-way switch took the whole chrome
- * row, pushing "Add a cover" and the connection badge off it. Below the
- * 768px breakpoint it collapses to one button that opens the same three modes
- * as a menu — the editor's existing popup-menu, not a new kind of dropdown.
- */
-describe('PageEditor mode switch on a phone', () => {
-  const menuButton = (container: HTMLElement): HTMLButtonElement | null =>
-    container.querySelector<HTMLButtonElement>('.folio-editor__mode-menu');
-  const menuItems = (): HTMLButtonElement[] =>
-    Array.from(document.querySelectorAll<HTMLButtonElement>('.folio-tablemenu__item'));
-
-  const openMenuFrom = (container: HTMLElement): void => {
-    act(() => menuButton(container)!.click());
-  };
-
-  /** A real pointer tap. jsdom's `.click()` sends no mousedown; a browser does,
-      and the menu's outside-press dismissal runs off that one. */
-  const tap = (node: HTMLElement): void => {
-    act(() => {
-      node.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-      node.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-    });
-  };
-
-  it('collapses the three buttons into one naming the current mode', () => {
-    compactViewport();
-    const container = mount();
-
-    expect(modeButtons(container)).toHaveLength(0);
-    expect(menuButton(container)?.textContent).toBe('Reading');
-  });
-
-  it('keeps the segmented control on a desktop', () => {
-    stubMatchMedia(false);
-    const container = mount();
-
-    expect(menuButton(container)).toBeNull();
-    expect(modeButtons(container)).toHaveLength(3);
-  });
-
-  it('offers all three modes in the menu, with the current one marked', () => {
-    compactViewport();
-    const container = mount();
-
-    openMenuFrom(container);
-
-    expect(menuItems().map((item) => item.textContent)).toEqual([
-      'Reading',
-      'Live edit',
-      'Source',
-    ]);
-    expect(menuItems()[0].dataset.selected).toBe('true');
-    expect(menuItems()[1].dataset.selected).toBeUndefined();
-  });
-
-  it('switches and remembers the mode picked from the menu', () => {
-    compactViewport();
-    const container = mount();
-
-    openMenuFrom(container);
-    act(() => menuItems()[2].click());
-
-    expect(container.querySelector('.folio-editor')?.getAttribute('data-mode')).toBe('source');
-    expect(localStorage.getItem(MODE_KEY)).toBeNull(); // the choice lives on this page only
-    expect(menuButton(container)?.textContent).toBe('Source');
-    // The menu closes on its way out; nothing is left hanging over the page.
-    expect(menuItems()).toHaveLength(0);
-  });
-
-  it('reports its own open state to assistive tech', () => {
-    compactViewport();
-    const container = mount();
-
-    expect(menuButton(container)!.getAttribute('aria-haspopup')).toBe('menu');
-    expect(menuButton(container)!.getAttribute('aria-expanded')).toBe('false');
-
-    openMenuFrom(container);
-    expect(menuButton(container)!.getAttribute('aria-expanded')).toBe('true');
-  });
-
-  it('names the current mode for a screen reader, not just in the visible label', () => {
-    compactViewport();
-    const container = mount();
-
-    expect(menuButton(container)!.getAttribute('aria-label')).toContain('Reading');
-  });
-
-  it('closes the menu on a second activation instead of stacking another', () => {
-    // `.click()` alone is the keyboard path: Enter and Space send no mousedown.
-    compactViewport();
-    const container = mount();
-
-    openMenuFrom(container);
-    expect(menuItems()).toHaveLength(3);
-
-    openMenuFrom(container);
-    expect(menuItems()).toHaveLength(0);
-  });
-
-  it('closes on a real second tap, which dismisses the menu before the click', () => {
-    // The browser gesture jsdom's `.click()` skips: mousedown reaches
-    // popup-menu's outside-click dismissal first, so by the time the click
-    // arrives the menu is already gone. Without the guard for that, the button
-    // would reopen it on every tap and never dismiss it.
-    compactViewport();
-    const container = mount();
-    const button = menuButton(container)!;
-
-    tap(button);
-    expect(menuItems()).toHaveLength(3);
-
-    tap(button);
-    expect(menuItems()).toHaveLength(0);
-    expect(button.getAttribute('aria-expanded')).toBe('false');
-
-    // And a third tap opens it again rather than staying stuck shut.
-    tap(button);
-    expect(menuItems()).toHaveLength(3);
-  });
-
-  it('does not swallow a tap after a press that never became a click', () => {
-    // Finger down on the button, dragged off, released elsewhere: the menu is
-    // dismissed but no click follows, so the "this press already closed it"
-    // flag is left standing. The next real tap must still open the menu.
-    compactViewport();
-    const container = mount();
-    const button = menuButton(container)!;
-
-    tap(button);
-    expect(menuItems()).toHaveLength(3);
-
-    act(() => {
-      button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-    });
-    expect(menuItems()).toHaveLength(0);
-
-    tap(button);
-    expect(menuItems()).toHaveLength(3);
-  });
-
-  it('leaves nothing behind in the body when the editor unmounts', () => {
-    compactViewport();
-    const container = mount();
-    openMenuFrom(container);
-    expect(menuItems()).toHaveLength(3);
-
-    const entry = mounted.pop()!;
-    act(() => entry.root.unmount());
-    entry.container.remove();
-
-    expect(document.querySelector('.folio-tablemenu')).toBeNull();
-  });
-
-  it('still leaves room for the chrome-start slot beside it', () => {
-    compactViewport();
-    const container = mount({ chromeStart: true, mode: 'live' });
-
-    // The whole point of the collapse: the badge and "Add a cover" keep
-    // their place on the row instead of being pushed off by the switch. Round 27
-    // took the badge's words away, so what is checked is its accessible name —
-    // the dot is still there and still says which state it is in.
-    expect(container.querySelector('.folio-editor__chrome-start')).not.toBeNull();
-    expect(statusBadge(container)?.getAttribute('aria-label')).toContain('connected');
-    expect(menuButton(container)).not.toBeNull();
-    // And the round-27 button fits beside it rather than pushing anything off.
-    expect(panelToggle(container)).not.toBeNull();
-  });
-
-  it('shows no switch at all to a reader who cannot edit', () => {
-    compactViewport();
-    const container = mount({ readOnly: true });
-
-    expect(menuButton(container)).toBeNull();
-    expect(container.querySelector('.folio-editor__readonly')).not.toBeNull();
-  });
-});
-
 describe('PageEditor under-title slot', () => {
   it('leaves the chrome row to the editor itself and puts the slot in the page, not above it', () => {
-    const container = mount({ slots: true });
+    const container = mount({ readOnly: true, slots: true });
     const chrome = container.querySelector('.folio-editor__chrome')!;
     expect(chrome.textContent).not.toContain('Properties (2)');
     const under = container.querySelector('[data-testid="under"]')!;
@@ -456,32 +211,16 @@ describe('PageEditor under-title slot', () => {
     expect(mount().querySelector('.folio-title-slot')).toBeNull();
   });
 
-  it('hands the slot the current mode, and a way into Live edit from reading', () => {
-    const container = mount({ slots: 'by-mode' });
-    const under = () => container.querySelector('[data-testid="under"]');
-    expect(under()?.textContent).toBe('Under in reading');
-    act(() => (under() as HTMLButtonElement).click());
-    expect(container.querySelector('.folio-editor')?.getAttribute('data-mode')).toBe('live');
-    // Live and source draw it in CodeMirror (title-slot.ts); with no session yet it waits off-page, still rendered.
-    expect(container.querySelector('[data-testid="under"]')).toBeNull();
-    act(() => modeButtons(container)[2].click());
-    expect(container.querySelector('.folio-editor')?.getAttribute('data-mode')).toBe('source');
+  it('places editable properties inside the document for an editor', () => {
+    collab.session = liveSession('# Page\n\nBody');
+    const container = mount({ slots: true });
+    expect(container.querySelector('.cm-content .folio-title-slot [data-testid="under"]')?.textContent).toBe('Properties (2)');
   });
 });
 
 describe('PageEditor chrome-start slot', () => {
-  it('is left out entirely in reading mode', () => {
+  it('shows page controls to editors on arrival', () => {
     const container = mount({ chromeStart: true });
-
-    expect(container.querySelector('.folio-editor__chrome-start')).toBeNull();
-    expect(container.textContent).not.toContain('Add a cover');
-  });
-
-  it('comes back as soon as the page is being edited', () => {
-    const container = mount({ chromeStart: true });
-
-    act(() => modeButtons(container)[1].click());
-
     expect(container.querySelector('.folio-editor__chrome-start')).not.toBeNull();
     expect(container.textContent).toContain('Add a cover');
   });
@@ -493,32 +232,24 @@ describe('PageEditor chrome-start slot', () => {
   });
 });
 
-/**
- * Round 27. The command panel's show/hide control used to be a full-width
- * chevron strip inside the editor; the owner asked for a button beside the mode
- * switch instead. The toggle and the ⌥⇧P shortcut behind it did not change —
- * pin-toolbar.ts still owns both, and this is the button's half of it.
- */
 describe('PageEditor command-panel button', () => {
-  it('stands beside the mode switch, not inside the editor', () => {
-    const container = mount({ mode: 'live' });
+  it('stands in the editor chrome', () => {
+    const container = mount();
 
     const row = container.querySelector('.folio-editor__chrome')!;
     expect(panelToggle(container)).not.toBeNull();
     expect(row.contains(panelToggle(container))).toBe(true);
-    // Adjacent to the switch, which is what "a button next to the mode" asked for.
-    expect(panelToggle(container)!.nextElementSibling).toBe(row.querySelector('.folio-editor__modes'));
   });
 
   it('says what it does and names the shortcut, for a pointer and a screen reader', () => {
-    const button = panelToggle(mount({ mode: 'live' }))!;
+    const button = panelToggle(mount())!;
 
     expect(button.getAttribute('aria-label')).toBe(`Show the command toolbar (${toolbarHotkeyLabel()})`);
     expect(button.title).toBe(button.getAttribute('aria-label'));
   });
 
   it('shows the panel state, and toggles it on a click', () => {
-    const container = mount({ mode: 'live' });
+    const container = mount();
     const button = panelToggle(container)!;
 
     // Pinned is the default, so the button starts pressed.
@@ -539,14 +270,14 @@ describe('PageEditor command-panel button', () => {
   it('opens already unpressed on a page left with the panel hidden', () => {
     localStorage.setItem(TOOLBAR_KEY, 'off');
 
-    expect(panelToggle(mount({ mode: 'live' }))!.getAttribute('aria-pressed')).toBe('false');
+    expect(panelToggle(mount())!.getAttribute('aria-pressed')).toBe('false');
   });
 
   it('follows a toggle it did not make — the ⌥⇧P press inside the editor', () => {
     // The shortcut runs against the CodeMirror view, which this file does not
     // mount; `toggleToolbarPinned` is the same write on the same channel. What
     // matters here is that the button re-renders instead of sitting stale.
-    const button = panelToggle(mount({ mode: 'live' }))!;
+    const button = panelToggle(mount())!;
     expect(button.getAttribute('aria-pressed')).toBe('true');
 
     act(() => toggleToolbarPinned());
@@ -555,27 +286,21 @@ describe('PageEditor command-panel button', () => {
   });
 
   it('keeps working after a remount, so the subscription is not left dangling', () => {
-    const first = mount({ mode: 'live' });
+    const first = mount();
     act(() => panelToggle(first)!.click());
 
     const entry = mounted.pop()!;
     act(() => entry.root.unmount());
     entry.container.remove();
 
-    const second = mount({ mode: 'live' });
+    const second = mount();
     expect(panelToggle(second)!.getAttribute('aria-pressed')).toBe('false');
     act(() => panelToggle(second)!.click());
     expect(toolbarPinnedNow()).toBe(true);
   });
 
-  it('is left out of reading mode, where there is no panel to show', () => {
-    // Reading mode mounts no editor at all: a toggle there would point at
-    // nothing, and the row is tight enough on a phone without it.
-    expect(panelToggle(mount())).toBeNull();
-  });
-
   it('is left out for a reader who cannot edit', () => {
-    expect(panelToggle(mount({ readOnly: true, mode: 'live' }))).toBeNull();
+    expect(panelToggle(mount({ readOnly: true }))).toBeNull();
   });
 });
 

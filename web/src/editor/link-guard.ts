@@ -40,6 +40,7 @@ import { keymap, type Command } from '@codemirror/view';
 import type { SyntaxNode, Tree } from '@lezer/common';
 import { nearestLinkEdge } from './gfm-table';
 import { readCallout } from './live-decorations';
+import { indirectLink } from './reference-links';
 import { liveModeFacet } from './live-preview';
 import { ofmOwned, ofmOwns } from './ofm-live';
 
@@ -116,7 +117,13 @@ function foldedSpan(node: SyntaxNode, doc: Text, tree: Tree): FoldedSpan | null 
   const innerFrom = marks[0].to;
   const innerTo = marks[1].from;
   if (innerTo <= innerFrom) return null;
-  if (node.name === 'Link' && isCalloutMarker(node, doc)) return null;
+  if (node.name === 'Link') {
+    if (isCalloutMarker(node, doc)) return null;
+    if (marks.length === 2) {
+      const link = indirectLink(doc, tree, node);
+      return link ? { outerFrom: link.from, outerTo: link.to, innerFrom: link.labelFrom, innerTo: link.labelTo } : null;
+    }
+  }
   // `==text=={.green}`: the colour attribute is a sibling flush after the node
   // (highlight-syntax.ts) and belongs to the construct as far as folding goes.
   let outerTo = node.to;

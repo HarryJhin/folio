@@ -23,7 +23,8 @@ export interface CodeCopyLabels {
 }
 
 function ownCodeBlocks(root: HTMLElement): HTMLPreElement[] {
-  return Array.from(root.querySelectorAll<HTMLPreElement>('.folio-md-segment pre')).filter((pre) => pre.closest('.folio-markdown') === root);
+  const owner = root.matches('.folio-md-segment') ? '.folio-md-segment' : '.folio-markdown';
+  return Array.from(root.querySelectorAll<HTMLPreElement>('.folio-md-segment pre')).filter(pre => pre.closest(owner) === root);
 }
 
 function fenceLanguage(code: Element): string | null {
@@ -38,7 +39,7 @@ export function codeBlockText(pre: HTMLPreElement): string {
   return (pre.textContent ?? '').replace(/\n$/, '');
 }
 
-function clipboardWritable(): boolean {
+export function clipboardWritable(): boolean {
   return typeof navigator !== 'undefined' && typeof navigator.clipboard?.writeText === 'function';
 }
 
@@ -96,20 +97,21 @@ function showLanguage(wrap: HTMLElement, pre: HTMLPreElement, language: string):
   header.dataset.language = language;
 }
 
-function showCopyButton(wrap: HTMLElement, pre: HTMLPreElement, labels: CodeCopyLabels): void {
-  wrap.setAttribute('data-copy', '');
-  let button = wrap.querySelector<HTMLButtonElement>(':scope > .folio-code-copy');
-  if (!button) {
-    button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'folio-code-copy';
-    button.setAttribute('data-code-copy', '');
-    button.setAttribute('data-reading-chrome', '');
-    wrap.insertBefore(button, pre);
-  }
+export function configureCodeCopyButton(button: HTMLButtonElement, labels: CodeCopyLabels): void {
+  button.type = 'button';
+  button.className = 'folio-code-copy';
+  button.setAttribute('data-code-copy', '');
+  button.setAttribute('data-reading-chrome', '');
   button.dataset.labelCopy = labels.copy;
   button.dataset.labelCopied = labels.copied;
   showState(button, button.hasAttribute('data-copied'));
+}
+
+function showCopyButton(wrap: HTMLElement, pre: HTMLPreElement, labels: CodeCopyLabels): void {
+  wrap.setAttribute('data-copy', '');
+  const button = wrap.querySelector<HTMLButtonElement>(':scope > .folio-code-copy') ?? document.createElement('button');
+  configureCodeCopyButton(button, labels);
+  if (!button.parentElement) wrap.insertBefore(button, pre);
 }
 
 function removeCopyButton(wrap: HTMLElement): void {
@@ -145,11 +147,15 @@ export function attachCodeBlockChrome(root: HTMLElement, copyLabels: CodeCopyLab
 const revertTimers = new WeakMap<HTMLButtonElement, ReturnType<typeof setTimeout>>();
 
 /** The click on a copy button: the block's text to the clipboard, then a check mark for a moment. A refused write changes nothing. */
-export async function copyCodeBlock(button: HTMLButtonElement): Promise<void> {
-  const pre = button.parentElement?.querySelector<HTMLPreElement>(':scope > pre');
-  if (!pre || !clipboardWritable()) return;
+export async function copyCodeBlock(button: HTMLButtonElement, text?: string): Promise<void> {
+  if (!clipboardWritable()) return;
+  if (text === undefined) {
+    const pre = button.parentElement?.querySelector<HTMLPreElement>(':scope > pre');
+    if (!pre) return;
+    text = codeBlockText(pre);
+  }
   try {
-    await navigator.clipboard.writeText(codeBlockText(pre));
+    await navigator.clipboard.writeText(text);
   } catch {
     return;
   }

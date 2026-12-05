@@ -69,10 +69,10 @@ const CODE_SYNTAX_COLOR: Record<CodeSyntaxRole, string> = {
 };
 
 const folioHighlight = HighlightStyle.define([
-  { tag: t.heading1, fontSize: '1.65em', fontWeight: '650', lineHeight: '1.3' },
-  { tag: t.heading2, fontSize: '1.38em', fontWeight: '650', lineHeight: '1.3' },
-  { tag: t.heading3, fontSize: '1.18em', fontWeight: '650' },
-  { tag: t.heading4, fontSize: '1.05em', fontWeight: '650' },
+  { tag: t.heading1, fontSize: '1.9rem', fontWeight: '650', lineHeight: '1.3', letterSpacing: '-0.01em' },
+  { tag: t.heading2, fontSize: '1.45rem', fontWeight: '650', lineHeight: '1.3', letterSpacing: '-0.01em' },
+  { tag: t.heading3, fontSize: '1.2rem', fontWeight: '650', lineHeight: '1.3' },
+  { tag: t.heading4, fontSize: '1.05rem', fontWeight: '650', lineHeight: '1.3' },
   { tag: [t.heading5, t.heading6], fontWeight: '650', color: 'var(--folio-ed-muted)' },
   { tag: t.strong, fontWeight: '650' },
   { tag: t.emphasis, fontStyle: 'italic' },
@@ -105,7 +105,7 @@ const folioTheme = EditorView.theme({
   '&': {
     color: 'var(--folio-ed-fg)',
     backgroundColor: 'transparent',
-    fontSize: '15px',
+    fontSize: '1rem',
   },
   '&.cm-editor': { height: '100%' },
   '&.cm-focused': { outline: 'none' },
@@ -218,7 +218,6 @@ export function markdownEditorExtensions(): Extension {
     ),
     emojiClosingColon(),
     // Round 21: the floating bar over a selection, plus Mod+B/I/U/Shift+X/E.
-    // Both modes get it — source mode writes the same markdown.
     formatting,
     // A URL pasted over selected text links the text instead of replacing it.
     // Before the page-level paste handlers (they come after this list), and it

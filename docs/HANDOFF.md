@@ -227,6 +227,21 @@ Claude artifact, a Cursor canvas, any self-contained HTML. Code: `server/artifac
 
 ### Real-time collaboration
 
+Documents use the effective page role for both the body and its properties. An editor can type
+in place when the document arrives. A viewer gets rendered Markdown. Each new document gets
+its own editor session. Opening an ordinary document with a missing title leaves the file intact
+until a local edit repairs the title.
+
+The collaborative reader keeps a Markdown syntax tree for each text segment and reuses
+the sanitized HTML of unchanged regions. It reconciles generated blocks against their
+previous markup so edits preserve reader focus, text selections and mounted widgets.
+Heading ids and table, note and to-do indices are assigned in document order. Ordinary
+link definitions are scoped to their original segment. Footnotes, glossary definitions
+and cross-block HTML stay together so other parts of the page can refer to them.
+The outline worker parses one body snapshot for its headings, notes and to-dos. It takes
+the most recent queued snapshot when a scan finishes. If workers are unavailable, the
+same analysis runs on the main thread.
+
 One Yjs document per open page, in a room named by the page id, over
 `/collab`. Documents, data tables and whiteboards all use it. The server
 loads the file into the document when the room opens, writes it back to the

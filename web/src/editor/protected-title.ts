@@ -1,5 +1,6 @@
-import { EditorState, type Extension, type Transaction } from '@codemirror/state';
+import { EditorState, type ChangeSpec, type Extension, type Text, type Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
+import { ySyncAnnotation } from 'y-codemirror.next';
 
 const LEADING_H1 = /^#\s+\S/;
 /** A heading marker with its text erased: `#`, `# ` (not `## Sub`). */
@@ -12,16 +13,16 @@ const EMPTY_H1 = /^#[ \t]*$/;
  * blank line above the heading, and putting another `# Title` on top of such a
  * page duplicated it (Docusaurus pages, docs-as-code test 14.10.2026).
  */
-export function ensureProtectedPageTitle(markdown: string, title: string): string {
-  const safe = title.trim() || 'Untitled';
-  const lead = /^(?:[ \t]*\n)*/.exec(markdown)![0].length;
-  const firstEnd = markdown.indexOf('\n', lead);
-  const first = firstEnd === -1 ? markdown.slice(lead) : markdown.slice(lead, firstEnd);
-  if (LEADING_H1.test(first)) return markdown;
-  if (EMPTY_H1.test(first)) {
-    return `${markdown.slice(0, lead)}# ${safe}${firstEnd === -1 ? '' : markdown.slice(firstEnd)}`;
+export function missingTitleChange(doc: Text, title: string): ChangeSpec | undefined {
+  const heading = `# ${title.trim() || 'Untitled'}`;
+  let from = 0;
+  for (const line of doc.iterLines()) {
+    if (LEADING_H1.test(line)) return;
+    if (EMPTY_H1.test(line)) return { from, to: from + line.length, insert: heading };
+    if (line.trim()) break;
+    from += line.length + 1;
   }
-  return `# ${safe}\n\n${markdown}`;
+  return { from: 0, insert: heading + '\n\n' };
 }
 
 /**
@@ -70,7 +71,7 @@ function confinedToFirstLine(tr: Transaction): boolean {
 
 /**
  * The H1 of a page can be renamed, but cannot be erased or glued to the first
- * paragraph. This is a local UX guard; the repair below separately heals old documents.
+ * paragraph.
  *
  * The exception (06.09.2026, "deleting everything is impossible"): a
  * replacement of the whole document — Ctrl+A → Delete or a paste over a
@@ -78,7 +79,7 @@ function confinedToFirstLine(tr: Transaction): boolean {
  * back to its place, the rest of the change is applied. Otherwise the user
  * can neither clear the page nor paste new text in place of the old.
  */
-export function protectPageTitle(): Extension {
+export function protectPageTitle(legacyTitle?: () => string | undefined): Extension {
   const reject = EditorState.changeFilter.of((tr) => {
     if (!userChangedDocument(tr) || !guardsTitle(tr)) return true;
     const first = tr.newDoc.line(1).text;
@@ -101,6 +102,12 @@ export function protectPageTitle(): Extension {
   });
 
   const repair = EditorState.transactionFilter.of((tr) => {
+    if (!tr.docChanged || tr.annotation(ySyncAnnotation)) return tr;
+    const fallback = legacyTitle?.();
+    if (fallback && missingTitleChange(tr.startState.doc, fallback)) {
+      const changes = missingTitleChange(tr.newDoc, fallback);
+      if (changes) return [tr, { changes, sequential: true }];
+    }
     if (!userChangedDocument(tr) || !guardsTitle(tr)) return tr;
     const first = tr.newDoc.line(1).text;
     if (LEADING_H1.test(first) || /^#\s*$/.test(first)) return tr;

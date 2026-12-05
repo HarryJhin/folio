@@ -19,7 +19,7 @@
 import * as http from 'node:http';
 import Fastify, { type FastifyInstance } from 'fastify';
 import * as fastifyCookieModule from '@fastify/cookie';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import WS from 'ws';
 import * as Y from 'yjs';
 import { WebsocketProvider } from 'y-websocket';
@@ -175,6 +175,23 @@ describe('F-02: a subtree share excludes restricted pages and everything below t
     }
     expect((await app.inject({ method: 'GET', url: `/api/share/${token}?page=${openDeep.id}` })).statusCode).toBe(200);
     await shares.revokeShare(id);
+  });
+
+  it('does not return an edit grant when the signed-in page role cannot be resolved', async () => {
+    const { token, id } = await link(root.id, editor.id, false);
+    const cookie = `${session.SESSION_COOKIE_NAME}=${(await authStore.createSession(editor.id)).token}`;
+    const resolveRole = vi.spyOn(session, 'effectivePageRole').mockRejectedValue(new Error('Role lookup unavailable'));
+    try {
+      const denied = await app.inject({ method: 'GET', url: `/api/share/${token}`, headers: { cookie } });
+      expect(denied.statusCode).toBe(500);
+      expect(denied.json()).not.toHaveProperty('mode');
+      const guest = await app.inject({ method: 'GET', url: `/api/share/${token}` });
+      expect(guest.statusCode).toBe(200);
+      expect(guest.json().mode).toBe('edit');
+    } finally {
+      resolveRole.mockRestore();
+      await shares.revokeShare(id);
+    }
   });
 
   it('ownAccess: only a signed-in user who can open the page by their own rights gets it; guests and outsiders never do', async () => {

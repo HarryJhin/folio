@@ -36,8 +36,9 @@ const HEADING_RANK: Record<string, number> = { h1: 1, h2: 2, h3: 3, h4: 4, h5: 5
  * *out from under React's own reconciliation*, risking exactly the kind of
  * "not a child of this node" breakage that pattern is known for.
  */
-export function rehypeCollapsibleSections() {
+export function rehypeCollapsibleSections(options?: { followedByText?: boolean }) {
   return (tree: Root) => {
+    if (options?.followedByText && tree.children.length) tree.children.push({ type: 'text', value: '\n' });
     tree.children = groupSiblings(tree.children as ElementContent[]) as Root['children'];
   };
 }

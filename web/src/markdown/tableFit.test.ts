@@ -59,6 +59,16 @@ describe('measureWideTables', () => {
     expect(wrap.classList.contains('folio-table-wrap--wide')).toBe(false);
   });
 
+  it('measures the natural width of a table kept from the previous render', () => {
+    const { container, wrap } = buildWrap(0);
+    wrap.classList.add('folio-table-wrap--fit');
+    Object.defineProperty(wrap, 'scrollWidth', { get: () => wrap.classList.contains('folio-table-wrap--fit') ? 400 : 800 });
+    Object.defineProperty(wrap, 'clientWidth', { value: 400 });
+    measureWideTables(container);
+    expect(wrap.classList.contains('folio-table-wrap--wide')).toBe(true);
+    expect(wrap.classList.contains('folio-table-wrap--fit')).toBe(true);
+  });
+
   it('adds --wide when the wrapper reports more scroll width than client width', () => {
     const { wrap } = buildWrap(0);
     Object.defineProperty(wrap, 'scrollWidth', { configurable: true, value: 800 });

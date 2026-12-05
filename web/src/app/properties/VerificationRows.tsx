@@ -15,8 +15,7 @@ const LABEL = 'min-w-0 truncate px-1.5 py-1 text-neutral-500 dark:text-neutral-4
 /**
  * Owner and review of a page, drawn as three rows of the properties section (owner, last verified, next review) -
  * `owner`, `verified` and `review_by` are the front matter keys behind them, so the ordinary rows leave those keys out.
- * Reading mode (`editable` false) only shows the values that exist; Live and Source get the owner picker (people of
- * the space with a username, the list the @ picker offers), the date field and "Mark as verified". Writes go through
+ * Viewers see the stored values. Editors can choose an owner, set a review date and mark the page as verified through
  * PUT /api/pages/:id/verification.
  */
 export function VerificationRows({ space, pageId, editable, forceShow, wikiValues, reviewedMarkdown }: {

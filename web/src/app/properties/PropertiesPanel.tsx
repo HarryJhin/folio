@@ -367,22 +367,11 @@ export function PropertiesBody({ pageId, space, canEdit, canManageTypes, open, l
 const TITLE_BUTTON =
   'ph-mask -ml-1.5 inline-flex h-6 min-w-0 max-w-full items-center gap-1 rounded-md pl-1.5 pr-2 text-[12.5px] text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700 dark:text-neutral-500 dark:hover:bg-neutral-800 dark:hover:text-neutral-300';
 
-/** Pages whose next mount in an editing mode opens "Add property" at once: the ghost was clicked in reading mode. */
-const addWhenEditing = new Set<string>();
-
 export interface PageTitlePropertiesProps extends PropertiesPanelProps {
   reviewedMarkdown?: () => string | undefined;
-  /** Reading mode for someone who may edit: the ghost "+ Property" switches to Live edit and opens "Add property" there. */
-  onStartEditing?: () => void;
 }
 
-/**
- * A document's properties under its title (owner, 07.11.2026 — out of the chrome row, Notion-like). With none, a
- * faint "+ Property" for whoever may add one (a viewer sees nothing); clicking it opens "Add property" right there —
- * from reading mode it first switches to Live edit, since reading is reading. With some, the "Properties (3)"
- * toggle, its open state remembered per space (usePropertiesOpen) as in the old chrome-row toggle.
- */
-export function PageTitleProperties({ pageId, space, canEdit, canManageTypes, onStartEditing, reviewedMarkdown }: PageTitlePropertiesProps) {
+export function PageTitleProperties({ pageId, space, canEdit, canManageTypes, reviewedMarkdown }: PageTitlePropertiesProps) {
   const { t } = useTranslation('app');
   const { data, count } = useView(pageId, space, canEdit);
   const [open, setOpen] = usePropertiesOpen(space, data?.wikiProperties?.enabled);
@@ -390,7 +379,6 @@ export function PageTitleProperties({ pageId, space, canEdit, canManageTypes, on
   const [adding, setAdding] = useState(false);
   const [addSignal, setAddSignal] = useState(0);
   const [assignSignal, setAssignSignal] = useState(0);
-  const rootRef = useRef<HTMLDivElement>(null);
 
   function startAdding() {
     setOpen(true);
@@ -404,17 +392,6 @@ export function PageTitleProperties({ pageId, space, canEdit, canManageTypes, on
     setAssignSignal((n) => n + 1);
   }
 
-  // Arrived from the reading-mode ghost: open the form, and take focus once the editor has drawn this slot (the
-  // CodeMirror view mounts after us and focuses itself, so the form's autoFocus alone loses).
-  useEffect(() => {
-    if (!canEdit || !addWhenEditing.delete(pageId)) return;
-    startAdding();
-    const timer = setTimeout(() => rootRef.current?.querySelector<HTMLInputElement>('input')?.focus(), 60);
-    return () => clearTimeout(timer);
-    // On mount (and when editing becomes possible) only.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canEdit, pageId]);
-
   const empty = count === 0;
   // Once the first property is in, the remembered open state takes over again.
   useEffect(() => {
@@ -422,27 +399,19 @@ export function PageTitleProperties({ pageId, space, canEdit, canManageTypes, on
   }, [empty]);
 
   if (!data) return null;
-  const mayAdd = canEdit || onStartEditing !== undefined;
-  if (empty && !adding && !mayAdd) return null;
+  if (empty && !canEdit) return null;
 
   const ghost = (
     <button
       type="button"
       className={TITLE_BUTTON}
       aria-label={t('properties.add')}
-      onClick={() => {
-        if (canEdit) startAdding();
-        else if (onStartEditing) {
-          addWhenEditing.add(pageId);
-          onStartEditing();
-        }
-      }}
+      onClick={startAdding}
     >
       <Plus size={13} className="shrink-0" aria-hidden="true" />
       <span className="truncate">{t('properties.addShort')}</span>
     </button>
   );
-  // Only for someone who may edit right now (Live / Source): reading mode shows, never sets, an owner.
   const assignGhost = canEdit && !data.wikiProperties && (
     <button type="button" className={TITLE_BUTTON} onClick={startAssigning}>
       <Plus size={13} className="shrink-0" aria-hidden="true" />
@@ -451,7 +420,7 @@ export function PageTitleProperties({ pageId, space, canEdit, canManageTypes, on
   );
 
   return (
-    <div ref={rootRef} className="folio-title-props" data-empty={empty ? '' : undefined}>
+    <div className="folio-title-props" data-empty={empty ? '' : undefined}>
       {empty ? (
         !adding && (
           <div className="flex flex-wrap items-center gap-x-1">

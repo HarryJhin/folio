@@ -37,6 +37,7 @@ import { folioSanitizeSchema } from './sanitizeSchema';
 import type { MarkdownPublicSite } from './publicSite';
 
 export interface RenderOptions {
+  followedByText?: boolean;
   space: string;
   /** Path of the page being rendered, relative to the space root. */
   pagePath: string;
@@ -202,7 +203,7 @@ export function renderMarkdownToHtml(
     .use(rehypeFlagStrayTables)
     .use(rehypeAssignHeadingIds, headingCursor)
     .use(rehypeAssignNoteIds, options.embedded ? undefined : noteCursor)
-    .use(rehypeCollapsibleSections)
+    .use(rehypeCollapsibleSections, { followedByText: options.followedByText })
     .use(rehypeMentions, options.mentionLookup)
     .use(rehypeTodoMarks, options.embedded ? undefined : todoCursor)
     .use(rehypeHighlight)

@@ -43,7 +43,8 @@ interface DirectiveNode {
   position?: { start: { offset?: number }; end: { offset?: number } };
 }
 
-function findFormDirectives(text: string): DirectiveSpan[] {
+export function findFormDirectives(text: string): DirectiveSpan[] {
+  if (!text.includes(':form')) return [];
   const tree = unified().use(remarkParse).use(remarkDirective).parse(text) as Root;
   const spans: DirectiveSpan[] = [];
   visit(tree, (node) => {

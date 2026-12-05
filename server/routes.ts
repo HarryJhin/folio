@@ -2004,7 +2004,7 @@ export function registerPublicShareRoutes(app: FastifyInstance): void {
     reply.header('Cache-Control', 'private, no-store');
     const viewer = await session.userForToken(request.cookies?.[session.SESSION_COOKIE_NAME]);
     if (viewer) {
-      const role = await session.effectivePageRole(viewer, entry).catch(() => undefined);
+      const role = await session.effectivePageRole(viewer, entry);
       if (session.roleAtLeast(role, 'viewer')) payload.ownAccess = { space: entry.space, pageId: entry.id };
       // Who the page header says is signed in, and (without access of their own) which state the banner shows.
       // Only the visitor's own session reaches this branch, so an anonymous request learns nothing from it.
