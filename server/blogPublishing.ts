@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import * as yamlModule from 'js-yaml';
 import { z } from 'zod';
 import type { PageDoc } from '../shared/contracts.js';
+import { baseFenceSources } from '../shared/markdownFences.js';
 import { query, queryOne, withTransaction } from './db/pool.js';
 import { readFrontmatterBlock } from './frontmatter.js';
 
@@ -23,6 +24,8 @@ export interface BlogFields {
   slug?: string;
   issue?: Issue;
   sourceHash?: string;
+  /** The document holds a ```base block: without a date or an issue it lists other pages and is never a post. */
+  listing?: boolean;
 }
 
 export function isBlogSpace(space: string): boolean {
@@ -38,7 +41,16 @@ function publicationDate(value: unknown): string | undefined {
   return /^[0-9]{4}-/.test(iso) && !iso.startsWith('0000-') ? iso : undefined;
 }
 
-export function parseBlogFields(raw: string): BlogFields {
+/** Whether a document's text holds a ```base block, as its reading view renders it. */
+export function listsPages(markdown: string, mdx = false): boolean {
+  return baseFenceSources(markdown, mdx).length > 0;
+}
+
+export function parseBlogFields(raw: string, mdx = false): BlogFields {
+  return { ...parseFrontmatterFields(raw), listing: listsPages(raw, mdx) };
+}
+
+function parseFrontmatterFields(raw: string): BlogFields {
   const block = readFrontmatterBlock(raw);
   if (!block.parseable) return { issue: 'date' };
   if (!block.text) return {};
@@ -69,17 +81,17 @@ export function parseBlogFields(raw: string): BlogFields {
   }
 }
 
-export function indexBlogSource(source: Buffer | string): BlogFields & { sourceHash: string } {
+export function indexBlogSource(source: Buffer | string, mdx = false): BlogFields & { sourceHash: string } {
   const text = typeof source === 'string' ? source : source.toString('utf8');
-  return { ...parseBlogFields(text), sourceHash: createHash('sha256').update(source).digest('hex') };
+  return { ...parseBlogFields(text, mdx), sourceHash: createHash('sha256').update(source).digest('hex') };
 }
 
-export async function configureBlogPublishing(space: string, indexIds: string[], undatedIds: string[]): Promise<void> {
+export async function configureBlogPublishing(space: string, undatedIds: string[]): Promise<void> {
   await withTransaction(async (client) => {
     await client.query(
-      `INSERT INTO blog_settings(space_slug,index_ids,undated_ids) VALUES ($1,$2,$3)
-      ON CONFLICT (space_slug) DO UPDATE SET index_ids=EXCLUDED.index_ids, undated_ids=EXCLUDED.undated_ids`,
-      [space, indexIds, undatedIds],
+      `INSERT INTO blog_settings(space_slug,undated_ids) VALUES ($1,$2)
+      ON CONFLICT (space_slug) DO UPDATE SET index_ids='{}', undated_ids=EXCLUDED.undated_ids`,
+      [space, undatedIds],
     );
     await client.query('SELECT refresh_blog_space($1)', [space]);
   });
@@ -98,23 +110,33 @@ export async function startBlogPublishing(): Promise<void> {
       .split(',')
       .map((id) => id.trim())
       .filter(Boolean);
-  await configureBlogPublishing(space, ids('FOLIO_BLOG_INDEX_IDS'), ids('FOLIO_BLOG_UNDATED_IDS'));
-  const missing = await query<{ path: string }>(
-    "SELECT path FROM pages_index WHERE space_slug=$1 AND kind='doc' AND blog_fields->>'sourceHash' IS NULL",
-    [space],
-  );
-  if (missing.length) {
-    const { scanPaths } = await import('./storage.js');
-    await scanPaths(space, { files: missing.map((row) => row.path) });
-  }
+  await configureBlogPublishing(space, ids('FOLIO_BLOG_UNDATED_IDS'));
+  await indexBlogFields(space);
   await recordDuePublications();
   setInterval(() => {
     void recordDuePublications().catch((error) => console.error('[blog] recording scheduled publications:', error));
   }, 15_000).unref();
 }
 
+/** Whether the blog fields of the row `alias` of pages_index hold `sourceHash` and `listing`; a scan reads the file again otherwise. */
+export function blogFieldsCurrentSql(alias: string): string {
+  return `(${alias}.blog_fields->>'sourceHash' IS NOT NULL AND ${alias}.blog_fields ? 'listing')`;
+}
+
+/** Reads again the documents of `space` whose blog fields lack `sourceHash` or `listing`. */
+export async function indexBlogFields(space: string): Promise<void> {
+  const missing = await query<{ path: string }>(
+    `SELECT path FROM pages_index p WHERE space_slug=$1 AND kind='doc' AND NOT ${blogFieldsCurrentSql('p')}`,
+    [space],
+  );
+  if (missing.length) {
+    const { scanPaths } = await import('./storage.js');
+    await scanPaths(space, { files: missing.map((row) => row.path) });
+  }
+}
+
 export function blogAvailableSql(alias: string): string {
-  return `(${alias}.kind <> 'doc' OR NOT EXISTS (SELECT FROM blog_settings bs WHERE bs.space_slug=${alias}.space_slug AND NOT ${alias}.id=ANY(bs.index_ids))
+  return `(${alias}.kind <> 'doc' OR NOT EXISTS (SELECT FROM blog_settings bs WHERE bs.space_slug=${alias}.space_slug AND NOT (blog_listing(${alias}.blog_fields) AND coalesce((${alias}.blog_fields->>'published')::boolean, true)))
     OR EXISTS (SELECT FROM blog_posts bp WHERE bp.space_slug=${alias}.space_slug AND bp.page_id=${alias}.id AND bp.ready_at <= current_timestamp))`;
 }
 

@@ -22,7 +22,7 @@ import { readFileSync, renameSync } from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { PoolClient } from 'pg';
-import { indexBlogSource, isBlogSpace, type BlogFields } from './blogPublishing.js';
+import { blogFieldsCurrentSql, indexBlogSource, isBlogSpace, listsPages, type BlogFields } from './blogPublishing.js';
 import * as matterNS from 'gray-matter';
 import { ulid } from 'ulidx';
 import type { CanvasDocument, CreatePageBody, FormDoc, PageKind, PageMeta, PageStatus, SpaceAssetMode, SpaceFirstView, SpaceGitStatus, SpaceInfo, SpaceVisibility, TableColumn, TableDoc, TableView, TemplateListItem, TreeNode } from '../shared/contracts.js';
@@ -44,6 +44,7 @@ import { AGENT_FOLDER } from './agentPath.js';
 import { serverText } from './serverText.js';
 import { docIndexText, docIndexTextAsync } from './indexText.js';
 import { CANVAS_MAX_BYTES, canvasSearchText, parseJsonCanvas } from '../shared/canvas/index.js';
+import { isMdxPagePath } from '../shared/mdxMarkdown.js';
 import { inlineMarkdownToPlainText } from '../shared/inlineText.js';
 import { docExtOf, isMdxPath, isStrongIndexName, stripDocExt } from '../shared/mdx.js';
 import { computeVerification, hasVerificationProps, pickVerificationProps, VERIFICATION_KEYS, wikiPropertiesFor, WIKI_PROPERTIES_MARKER, type VerificationProps } from '../shared/verification.js';
@@ -988,7 +989,7 @@ async function indexDocFile(space: string, relPath: string, abs: string, mtime: 
     return null;
   }
   const raw = file.toString('utf8');
-  const blogFields = isBlogSpace(space) ? indexBlogSource(file) : undefined;
+  const blogFields = isBlogSpace(space) ? indexBlogSource(file, isMdxPagePath(relPath)) : undefined;
   // gray-matter THROWS on YAML it can't parse — and hand-written frontmatter
   // breaks it all the time (`title: Fix: login` is an "incomplete explicit
   // mapping pair"; an unclosed quote runs off the end of the stream). Unguarded,
@@ -1913,11 +1914,11 @@ async function scanSpaceImpl(space: string, onProgress?: (progress: ScanProgress
 
   const existingRows = await query<{ path: string; file_mtime: string | null; file_size: string | null; kind: string; title: string; meta_version: number; blog_indexed: boolean }>(
     scope
-      ? `SELECT path, file_mtime, file_size, kind, title, meta_version, blog_fields->>'sourceHash' IS NOT NULL AS blog_indexed FROM pages_index p
+      ? `SELECT path, file_mtime, file_size, kind, title, meta_version, ${blogFieldsCurrentSql('p')} AS blog_indexed FROM pages_index p
           WHERE space_slug = $1
             AND (path = ANY($2::text[])
                  OR EXISTS (SELECT 1 FROM unnest($3::text[]) d WHERE p.path COLLATE "C" >= d || '/' AND p.path COLLATE "C" < d || '0'))`
-      : "SELECT path, file_mtime, file_size, kind, title, meta_version, blog_fields->>'sourceHash' IS NOT NULL AS blog_indexed FROM pages_index WHERE space_slug = $1",
+      : `SELECT path, file_mtime, file_size, kind, title, meta_version, ${blogFieldsCurrentSql('p')} AS blog_indexed FROM pages_index p WHERE space_slug = $1`,
     scope ? [space, [...(scope.files ?? [])], [...(scope.dirs ?? [])]] : [space],
   );
   const existingByPath = new Map(existingRows.map((r) => [r.path, r]));
@@ -3797,8 +3798,10 @@ export async function patchEntryContent(entry: PageIndexEntry, newBody: string):
   // fallback and for the page index.
   const file = entry.kind === 'doc' ? await fs.readFile(entry.absPath).catch(() => undefined) : undefined;
   const frontmatter = file === undefined ? undefined : readFrontmatterData(file.toString('utf8'));
+  const mdx = isMdxPagePath(entry.relPath);
+  // The live body may be ahead of the file: whether the page lists others follows the body being indexed.
   const blogFields = entry.kind === 'doc' && isBlogSpace(entry.space)
-    ? (file === undefined ? { issue: 'date' } : indexBlogSource(file)) : null;
+    ? (file === undefined ? { issue: 'date' } : { ...indexBlogSource(file, mdx), listing: listsPages(newBody, mdx) }) : null;
   const title = extractH1(newBody) ?? validStringField(frontmatter?.title) ?? titleFallback(entry.relPath, entry.kind);
   const updatedAt = new Date().toISOString();
   await query(
@@ -3931,7 +3934,7 @@ export async function rewriteDocFrontmatter(
       // Only owner, dates or the mode changed. Keep the text, its index and updated_at in place:
       // a live body change may have already advanced them since this metadata request began.
       await query('UPDATE pages_index SET frontmatter = $2::jsonb, blog_fields = $3 WHERE id = $1', [
-        id, pageIndex.frontmatterJson(data), isBlogSpace(entry.space) ? indexBlogSource(next) : null,
+        id, pageIndex.frontmatterJson(data), isBlogSpace(entry.space) ? indexBlogSource(next, isMdxPagePath(entry.relPath)) : null,
       ]);
       return { entry, written: true };
     }
