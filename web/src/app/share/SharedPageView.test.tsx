@@ -16,6 +16,7 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import i18next from 'i18next';
 import type { SharedPagePayload } from '@shared/contracts';
+import { ApiError, api } from '../api';
 
 vi.mock('../../markdown', () => ({
   Markdown: ({ markdown }: { markdown: string }) => <div data-testid="markdown-body">{markdown}</div>,
@@ -40,6 +41,7 @@ beforeAll(async () => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const CHILDREN = [
@@ -88,8 +90,7 @@ function stubFetchByUrl(payloads: Record<string, SharedPagePayload>) {
   return fetchMock;
 }
 
-function renderShare(initialPath: string) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderShare(initialPath: string, queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[initialPath]}>
@@ -243,68 +244,36 @@ describe('SharedPageView — subtree navigation', () => {
   });
 });
 
-/**
- * Fix/doc-share-role: an 'edit' share link's own `mode` is a STATIC verdict
- * from GET /api/share/:token, decoupled from whatever a logged-in visitor's
- * OWN session actually grants — the doc half of the bug already fixed for
- * boards (fix/share-identity). These stub BOTH GET /api/auth/state and
- * GET /api/pages/:id/my-role directly (stubFetchByUrl above only knows the
- * SharedPagePayload shape, not these two), so they use their own fetch stub.
- */
-function stubFetch(routes: Record<string, unknown>) {
-  const fetchMock = vi.fn((input: unknown) => {
-    const url = String(input);
-    if (!(url in routes)) {
-      return Promise.resolve({ ok: false, status: 404, statusText: '', json: () => Promise.resolve({ error: 'not found' }) });
+describe('SharedPageView document permissions', () => {
+  it.each(['view', 'edit'] as const)('opens an anonymous %s link without a private session or role request', async (mode) => {
+    const fetch = stubFetchByUrl({ '/api/share/t1': docPayload({}, { mode }) });
+    renderShare('/share/t1');
+    if (mode === 'edit') {
+      expect((await screen.findByTestId('page-editor')).dataset.readonly).toBe('false');
+    } else {
+      expect(await screen.findByTestId('markdown-body')).toBeTruthy();
+      expect(screen.queryByTestId('page-editor')).toBeNull();
     }
-    return Promise.resolve({ ok: true, status: 200, statusText: '', json: () => Promise.resolve(routes[url]) });
-  });
-  vi.stubGlobal('fetch', fetchMock);
-  return fetchMock;
-}
-
-function editPayload(overrides: Partial<SharedPagePayload['page']> = {}): SharedPagePayload {
-  return docPayload(overrides, { mode: 'edit' });
-}
-
-function authStatePayload(user: unknown) {
-  return { needsSetup: false, user, memberships: {}, google: false };
-}
-
-describe('SharedPageView — doc edit link resolves the REAL role, not the link\'s own static mode', () => {
-  it('a session that only grants viewer access forces the doc editor read-only, even though the share link itself says edit', async () => {
-    stubFetch({
-      '/api/share/t1': editPayload(),
-      '/api/auth/state': authStatePayload({ id: 'u1', email: 'viewer@example.com', name: 'Maria', isAdmin: false, createdAt: '2026-01-01T00:00:00Z' }),
-      '/api/pages/root1/my-role': { role: 'viewer' },
-    });
-    renderShare('/share/t1');
-
-    await waitFor(() => expect(screen.getByTestId('page-editor')).toBeTruthy());
-    expect(screen.getByTestId('page-editor').getAttribute('data-readonly')).toBe('true');
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/share/t1']);
   });
 
-  it('a logged-in user with real EDITOR access keeps their own session role — the share link\'s edit mode still works', async () => {
-    stubFetch({
-      '/api/share/t1': editPayload(),
-      '/api/auth/state': authStatePayload({ id: 'u2', email: 'editor@example.com', name: 'Oleh', isAdmin: false, createdAt: '2026-01-01T00:00:00Z' }),
-      '/api/pages/root1/my-role': { role: 'editor' },
-    });
-    renderShare('/share/t1');
+  it('makes a previously verified link read-only on a failed check, and removes it when revoked', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const fetch = vi.spyOn(api, 'getSharedPage').mockResolvedValue(docPayload({}, { mode: 'edit' }));
+    renderShare('/share/t1', client);
+    expect((await screen.findByTestId('page-editor')).dataset.readonly).toBe('false');
 
-    await waitFor(() => expect(screen.getByTestId('page-editor')).toBeTruthy());
-    await waitFor(() => expect(screen.getByTestId('page-editor').getAttribute('data-readonly')).toBe('false'));
-  });
+    fetch.mockRejectedValueOnce(new ApiError(503, 'Unavailable'));
+    await client.refetchQueries({ queryKey: ['shared-page', 't1'] });
+    await waitFor(() => expect(screen.getByTestId('page-editor').dataset.readonly).toBe('true'));
 
-  it('a genuinely anonymous guest (no session) keeps working exactly as before — no session role to ask for, the link\'s own edit mode wins', async () => {
-    stubFetch({
-      '/api/share/t1': editPayload(),
-      '/api/auth/state': authStatePayload(null),
-    });
-    renderShare('/share/t1');
+    await client.refetchQueries({ queryKey: ['shared-page', 't1'] });
+    await waitFor(() => expect(screen.getByTestId('page-editor').dataset.readonly).toBe('false'));
 
-    await waitFor(() => expect(screen.getByTestId('page-editor')).toBeTruthy());
-    expect(screen.getByTestId('page-editor').getAttribute('data-readonly')).toBe('false');
+    fetch.mockRejectedValueOnce(new ApiError(404, 'Not found'));
+    await client.refetchQueries({ queryKey: ['shared-page', 't1'] });
+    await waitFor(() => expect(screen.queryByTestId('page-editor')).toBeNull());
+    expect(screen.queryByText('Manual')).toBeNull();
   });
 });
 
@@ -315,13 +284,14 @@ describe('SharedPageView — own account', () => {
     return replace;
   }
 
-  it('replaces the location with the in-app page URL and shows no guest view when the payload carries ownAccess', async () => {
+  it.each(['view', 'edit'] as const)('opens a %s link in the account when the page grants access', async (mode) => {
     const replace = stubLocation();
-    stubFetchByUrl({ '/api/share/t1': docPayload({}, { ownAccess: { space: 'sp', pageId: 'root1' } }) });
+    stubFetchByUrl({ '/api/share/t1': docPayload({}, { mode, ownAccess: { space: 'sp', pageId: 'root1' } }) });
     renderShare('/share/t1');
 
     await waitFor(() => expect(replace).toHaveBeenCalledWith('/s/sp/p/root1?via=share#sec'));
     expect(screen.queryByTestId('markdown-body')).toBeNull();
+    expect(screen.queryByTestId('page-editor')).toBeNull();
   });
 
   it('?as=guest keeps the guest view even with ownAccess', async () => {

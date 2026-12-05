@@ -62,9 +62,17 @@ export interface ParsedHeading extends HeadingInfo {
  * its deduped slug and its offset. The ONE place headings are read, so the
  * outline, the rendered ids and the editor's scroll-to-heading cannot drift.
  */
-export function parseHeadings(markdown: string): ParsedHeading[] {
-  const tree = unified().use(remarkParse).use(remarkGfm).use(remarkUnderline).parse(markdown) as Root;
-  const dedupe = createSlugDeduper();
+export function parseHeadings(markdown: string, dedupe = createSlugDeduper()): ParsedHeading[] {
+  return headingsFromTree(parseMarkdownBody(markdown), dedupe);
+}
+
+const parser = unified().use(remarkParse).use(remarkGfm).use(remarkUnderline);
+
+export function parseMarkdownBody(body: string): Root {
+  return parser.parse(body) as Root;
+}
+
+export function headingsFromTree(tree: Root, dedupe = createSlugDeduper()): ParsedHeading[] {
   const headings: ParsedHeading[] = [];
 
   visit(tree, 'heading', (node: MdHeading) => {

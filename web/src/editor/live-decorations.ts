@@ -7,10 +7,13 @@
  */
 import type { SyntaxNode, SyntaxNodeRef, Tree } from '@lezer/common';
 import { CALLOUT_KINDS, calloutKind, matchCalloutLine, type CalloutFold, type CalloutKind } from '@shared/ofm/callout';
+import { findFormDirectives } from '../markdown/formSplit';
+import { embedTargetKind } from '@shared/ofm/wikilink';
+import { indirectLink } from './reference-links';
 import { scanMdxBlocks } from '@shared/mdx';
 import { parseStatusAt, type StatusColor } from '@shared/status';
 import { isBgToken, isTableAttrLine } from '../markdown/tableSyntax';
-import { computeOfmSpecs, ofmOwns } from './ofm-live';
+import { computeOfmSpecs, mathIn, ofmEmbedAt, ofmOwns } from './ofm-live';
 
 /** Minimal slice of `@codemirror/state`'s Text that the computation needs. */
 export interface DocLine {
@@ -46,6 +49,7 @@ export type CalloutType = CalloutKind;
  * may (a block comment or a display formula spans lines).
  */
 export type InlineSpec =
+  | { kind: 'code-copy'; pos: number }
   /** Marker text folded away (replaced with nothing). */
   | { kind: 'hide'; from: number; to: number }
   /** Styling only, text stays visible. May span lines. */
@@ -80,6 +84,7 @@ export type InlineSpec =
 
 /** Block-level specs — these affect vertical layout and must come from a StateField. */
 export type BlockSpec =
+  | { kind: 'rendered-markdown'; from: number; to: number; source: string; inline: boolean }
   | { kind: 'mermaid'; from: number; to: number; code: string }
   | { kind: 'image'; from: number; to: number; alt: string; src: string; width?: string }
   | { kind: 'table'; from: number; to: number; source: string }
@@ -103,6 +108,7 @@ export interface ComputeOptions {
   live: boolean;
   /** The page is an `.mdx` file: its ESM lines and JSX components fold into blocks. */
   mdx?: boolean;
+  renderMarkdownWidgets?: boolean;
 }
 
 /** True when any selection range overlaps or abuts [from, to]. */
@@ -114,6 +120,9 @@ export function touches(selection: readonly Span[], from: number, to: number): b
 const HEADING = /^(ATX|Setext)Heading([1-6])$/;
 
 /** Node names we descend into while looking for block constructs. */
+const PARAGRAPH_CONTENT = new Set(['Paragraph', 'Task']);
+const INLINE_CONTAINERS = new Set(['Emphasis', 'StrongEmphasis', 'Strikethrough', 'Highlight', 'Underline']);
+
 const BLOCK_CONTAINERS = new Set([
   'Document',
   'Paragraph',
@@ -433,13 +442,15 @@ export function computeInlineSpecs({ doc, tree, ranges, live }: ComputeOptions):
             }
             const marks = childrenNamed(node.node, 'LinkMark');
             if (marks.length < 2) return true;
-            const labelFrom = marks[0].to;
-            const labelTo = marks[1].from;
+            const indirect = marks.length === 2 ? indirectLink(doc, tree, node.node) : undefined;
+            if (marks.length === 2 && !indirect) return true;
+            const labelFrom = indirect?.labelFrom ?? marks[0].to;
+            const labelTo = indirect?.labelTo ?? marks[1].from;
             if (labelTo <= labelFrom) return true; // empty label — keep the source
             addMark(labelFrom, labelTo, 'cm-md-link');
             if (live) {
-              hide(node.from, labelFrom);
-              hide(labelTo, node.to);
+              hide(indirect?.from ?? node.from, labelFrom);
+              hide(labelTo, indirect?.to ?? node.to);
             }
             return true;
           }
@@ -501,6 +512,8 @@ export function computeInlineSpecs({ doc, tree, ranges, live }: ComputeOptions):
             const first = doc.lineAt(Math.max(node.from, range.from)).number;
             const last = doc.lineAt(Math.min(node.to, range.to)).number;
             for (let n = first; n <= last; n++) addLine(doc.line(n).from, 'cm-md-code-line');
+            const opening = doc.lineAt(node.from);
+            if (live && first === opening.number) add('code-copy:' + opening.to, { kind: 'code-copy', pos: opening.to });
             return false;
           }
 
@@ -577,7 +590,7 @@ export function computeInlineSpecs({ doc, tree, ranges, live }: ComputeOptions):
  * reveals the plain markdown source. A mermaid fence whose source *is* revealed
  * gets a preview widget below it instead.
  */
-export function computeBlockSpecs({ doc, tree, selection, ranges, live, mdx }: ComputeOptions): BlockSpec[] {
+export function computeBlockSpecs({ doc, tree, selection, ranges, live, mdx, renderMarkdownWidgets }: ComputeOptions): BlockSpec[] {
   if (!live) return [];
   const specs: BlockSpec[] = [];
   const claimed: Span[] = [];
@@ -619,6 +632,10 @@ export function computeBlockSpecs({ doc, tree, selection, ranges, live, mdx }: C
           return false;
         }
         if (node.name === 'Image') {
+          if (renderMarkdownWidgets && doc.sliceString(node.from, node.from + 3) === '![[') {
+            collectWikiEmbed(doc, tree, node.node, selection, specs);
+            return false;
+          }
           collectImage(doc, node.node, selection, specs);
           return false;
         }
@@ -630,10 +647,31 @@ export function computeBlockSpecs({ doc, tree, selection, ranges, live, mdx }: C
           collectHtml(doc, node.node, selection, specs);
           return false;
         }
+        if (renderMarkdownWidgets && node.name === 'Paragraph') {
+          const source = doc.sliceString(node.from, node.to);
+          if (source.includes(':form')) {
+            for (const form of findFormDirectives(source)) {
+              const from = node.from + form.start;
+              const to = node.from + form.end;
+              if (!touches(selection, from, to)) {
+                specs.push({ kind: 'rendered-markdown', from, to, source: source.slice(form.start, form.end), inline: false });
+              }
+              claimed.push({ from, to });
+            }
+          }
+        }
         if (node.name === 'Paragraph' && collectPagetree(doc, node.node, selection, specs)) {
           return false; // the whole paragraph became a pagetree widget
         }
-        return BLOCK_CONTAINERS.has(node.name);
+        if (renderMarkdownWidgets && (PARAGRAPH_CONTENT.has(node.name) || HEADING.test(node.name))) {
+          for (const formula of mathIn(doc, tree, node.from, node.to)) {
+            if (covered(claimed, formula.from, formula.to)) continue;
+            const standalone = formula.from === node.from && formula.to === node.to;
+            const block = formula.display && (standalone || doc.lineAt(formula.from).number !== doc.lineAt(formula.to).number);
+            collectMarkdownWidget(doc, formula, selection, specs, !block);
+          }
+        }
+        return BLOCK_CONTAINERS.has(node.name) || Boolean(renderMarkdownWidgets && (HEADING.test(node.name) || INLINE_CONTAINERS.has(node.name)));
       },
     });
   }
@@ -769,6 +807,23 @@ function collectTable(doc: DocText, node: SyntaxNode, selection: readonly Span[]
     from,
     to: last.to,
     source: doc.sliceString(from, last.to),
+  });
+}
+
+function collectWikiEmbed(doc: DocText, tree: Tree, node: SyntaxNode, selection: readonly Span[], out: BlockSpec[]): void {
+  const token = ofmEmbedAt(doc, tree, node.from, node.to);
+  if (!token || /^[a-z][a-z0-9+.-]*:/i.test(token.path)) return;
+  const kind = embedTargetKind(token.path);
+  if (kind === 'note' && !PARAGRAPH_CONTENT.has(node.parent?.name ?? '')) return;
+  collectMarkdownWidget(doc, token, selection, out, kind !== 'note');
+}
+
+function collectMarkdownWidget(doc: DocText, span: Span, selection: readonly Span[], out: BlockSpec[], inline: boolean): void {
+  const inside = (pos: number) => span.from < pos && pos < span.to;
+  if (selection.some(range => inside(range.from) || inside(range.to))) return;
+  out.push({
+    kind: 'rendered-markdown', from: span.from, to: span.to,
+    source: doc.sliceString(span.from, span.to), inline,
   });
 }
 

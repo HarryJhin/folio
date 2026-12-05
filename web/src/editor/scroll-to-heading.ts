@@ -10,10 +10,13 @@
  * heading starts at, which `extractHeadings` does not return. A test in
  * scroll-to-heading.test.ts asserts the two produce identical slug lists.
  */
+import { markdownLanguage } from '@codemirror/lang-markdown';
+import { syntaxTree } from '@codemirror/language';
+import { ofmBlockPosition } from './ofm-live';
 import { EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { stripFrontmatter } from '../markdown/frontmatter';
-import { parseHeadings } from '../markdown/headings';
+import { HEADING_ID_PREFIX, parseHeadings } from '../markdown/headings';
 
 export interface HeadingPosition {
   slug: string;
@@ -33,6 +36,29 @@ export function headingPositions(markdown: string): HeadingPosition[] {
     out.push({ slug: heading.slug, pos: shift + heading.offset });
   }
   return out;
+}
+
+export function scrollToDocumentFragment(view: EditorView, hash: string): boolean {
+  let id: string;
+  try {
+    id = decodeURIComponent(hash.replace(/^#/, ''));
+  } catch {
+    return false;
+  }
+  if (!id) return false;
+  const doc = view.state.doc;
+  if (id.startsWith(HEADING_ID_PREFIX)) id = id.slice(HEADING_ID_PREFIX.length);
+  let pos: number | undefined;
+  if (id.startsWith('^')) {
+    const parsed = syntaxTree(view.state);
+    const tree = parsed.length === doc.length ? parsed : markdownLanguage.parser.parse(doc.toString());
+    pos = ofmBlockPosition(doc, tree, id.slice(1));
+  } else {
+    pos = headingPositions(doc.toString()).find(heading => heading.slug === id)?.pos;
+  }
+  if (pos === undefined) return false;
+  view.dispatch({ effects: EditorView.scrollIntoView(pos, { y: 'start', yMargin: 24 }) });
+  return true;
 }
 
 /**

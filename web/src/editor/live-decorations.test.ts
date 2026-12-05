@@ -299,7 +299,7 @@ describe('computeInlineSpecs', () => {
       live: true,
     });
     expect(hidden(specs, src)).toEqual(['**', '**']);
-    expect(specs.every((s) => (s.kind === 'line' ? s.pos >= 7 : s.from >= 7))).toBe(true);
+    expect(specs.every((s) => ('pos' in s ? s.pos : s.from) >= 7)).toBe(true);
   });
 });
 

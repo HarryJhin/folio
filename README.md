@@ -161,9 +161,8 @@ keep their IDE and read ordinary commits, and an agent works on the same pages.
   that folder becomes the space: Markdown files are pages; source code and
   other files are not pages and are never touched. Folio keeps its page ids in
   its own index, and the only file it adds is a hidden `docs/.<slug>.folio`.
-- **A writer edits in the browser.** Reading, Live edit or Source (plain
-  Markdown), several people on one page, or a request to Folio AI in the side
-  panel. Folio writes each edit to the file at once and commits after about 90
+- **A writer edits in the browser.** Writers can click into the document, edit together,
+  or ask Folio AI for help in the side panel. Folio writes each edit to the file at once and commits after about 90
   seconds of quiet, or immediately on Sync, to the branch the space follows.
 - **A developer sees a commit with the author's name.** `git pull`, `git log`
   and `git blame` show the person who edited as the author; Folio is the
@@ -191,7 +190,7 @@ heading to a page that has none. An `id` that another tool put in front matter
 (Docusaurus and Jest use `id: intro`) never moves a page between spaces. MDX
 files (`.mdx`: Nimbus, Starlight, Astro, Docusaurus) are pages like `.md`
 ones: `import`/`export` lines and JSX components such as `<Aside>` or `<Tabs>`
-are folded into compact blocks in Live edit, drawn as labelled boxes in Reading,
+are folded into compact blocks for editors, drawn as labelled boxes for readers,
 and saved back byte for byte — Folio does not run MDX, it only keeps it intact.
 Pasted images
 stay in Folio's asset store until a space administrator turns on "Store images
@@ -212,8 +211,7 @@ edited as the author.
 
 ![Three people editing one page](docs/images/collab.png)
 
-What you type is not lost between Live edit and Reading: the browser keeps a
-local copy until the server confirms it has your edits. If it cannot confirm
+The browser keeps a local copy until the server confirms it has your edits. If it cannot confirm
 them, the header says **Not saved** and closing the tab asks first.
 
 **Comments on text.** Select a passage in a document and press **Comment**: the
@@ -283,9 +281,8 @@ Data tables, forms and file uploads need a connection.
 
 ## Documents
 
-A Markdown editor that does not make you think about Markdown. Three modes —
-**Reading**, **Live edit** and **Source** — so that writers and engineers are
-both at home.
+Open a document to read it. With edit access, click directly into the text to make a change.
+Folio saves the document as Markdown.
 
 ![The editor with a diagram, a checklist and a callout](docs/images/editor.png)
 
@@ -293,7 +290,7 @@ both at home.
   collapsible sections, highlights, `++underline++`, and coloured status
   tags like `:status[Done]{color=green}`.
 - Paste from Excel and Google Docs keeps tables and formatting; copying out of
-  Live edit keeps it too.
+  the editor keeps it too.
 - `[[` links a page, `@` mentions a person, `/` inserts anything.
 - `::pagetree` puts a live tree of child pages right into the text.
 - Outline and notes panel, backlinks, page icons and covers, glossary terms

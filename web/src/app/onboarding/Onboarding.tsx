@@ -119,9 +119,7 @@ export function Onboarding() {
         return;
       }
       queryClient.invalidateQueries({ queryKey: ['tree', page.space] });
-      // A fresh document opens ready to type in. Router state, not the URL: a
-      // copied link to this page still opens for reading, like any other.
-      navigate(`/s/${page.space}/p/${page.id}`, { state: { startEditing: kind === 'doc' } });
+      navigate(`/s/${page.space}/p/${page.id}`);
     },
   });
 

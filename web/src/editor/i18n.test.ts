@@ -40,7 +40,7 @@ describe('editor bundles', () => {
 
   it('translates rather than transliterates — the languages differ', () => {
     for (const key of [
-      'mode.reading',
+      'readonly',
       'table.addRow',
       'mermaid.save',
       'upload.onlyImages',
@@ -56,14 +56,14 @@ describe('editor bundles', () => {
 describe('runtime lookup', () => {
   it('defaults to the standalone language', () => {
     expect(i18next.language).toBe(STANDALONE_LANGUAGE);
-    expect(t('mode.reading')).toBe('Reading');
+    expect(t('readonly')).toBe('Read-only');
   });
 
   it('follows a language switch without re-registering anything', async () => {
     const seen = new Set<string>();
     for (const lang of LANGUAGES) {
       await i18next.changeLanguage(lang);
-      seen.add(t('mode.reading'));
+      seen.add(t('readonly'));
     }
     expect(seen.size).toBe(LANGUAGES.length);
   });

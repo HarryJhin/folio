@@ -3,10 +3,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Eye, Pencil } from 'lucide-react';
-import { officeFormat, type SharedPagePayload, type SpaceRole, type SubtreeNode } from '@shared/contracts';
+import { officeFormat, type SharedPagePayload, type SubtreeNode } from '@shared/contracts';
 import { api, ApiError } from '../api';
 import { useDocumentTitle } from '../hooks';
-import { useOptionalSessionUser } from '../collabIdentity';
 import { Markdown } from '../../markdown';
 import { PageEditor } from '../../editor';
 import { BoardEditor } from '../../diagrams';
@@ -44,6 +43,10 @@ async function fetchSharedChildPage(token: string, pageId: string): Promise<Shar
   return (await res.json()) as SharedPagePayload;
 }
 
+function grantsDocumentEditing(payload: SharedPagePayload | undefined): boolean {
+  return payload?.page.kind === 'doc' && payload.mode === 'edit';
+}
+
 /**
  * Public `/share/:token` and `/share/:token/p/:pageId` (round 8; child
  * navigation is the R23 tail) — deliberately rendered OUTSIDE <AuthProvider>
@@ -66,12 +69,18 @@ export function SharedPageView() {
   const { token, pageId } = useParams<{ token: string; pageId?: string }>();
   const queryClient = useQueryClient();
 
-  const { data, isLoading, isError, error } = useQuery({
+  const { data: cached, isLoading, isError, error } = useQuery({
     queryKey: ['shared-page', token, pageId ?? 'root'],
     queryFn: () => (pageId ? fetchSharedChildPage(token!, pageId) : api.getSharedPage(token!)),
     enabled: !!token,
+    refetchInterval: (query) => grantsDocumentEditing(query.state.data) ? 45_000 : false,
+    refetchOnWindowFocus: (query) => grantsDocumentEditing(query.state.data) || query.state.status === 'error',
     retry: false,
   });
+  const denied = error instanceof ApiError && [401, 403, 404, 410].includes(error.status);
+  const data = denied ? undefined : cached;
+  const docReadOnly = isError && grantsDocumentEditing(data);
+  const canEdit = data?.mode === 'edit' && !docReadOnly;
 
   useDocumentTitle(data?.page.title);
 
@@ -145,12 +154,12 @@ export function SharedPageView() {
         )}
         {data && (
           <span className="ml-auto flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-neutral-100 px-2.5 py-1 text-xs text-neutral-500 dark:bg-neutral-900 dark:text-neutral-400">
-            {data.mode === 'edit' ? <Pencil size={11} aria-hidden="true" /> : <Eye size={11} aria-hidden="true" />}
+            {canEdit ? <Pencil size={11} aria-hidden="true" /> : <Eye size={11} aria-hidden="true" />}
             {/* On a phone the pill keeps just its icon: the page title and who is signed in need the room. */}
             <span className="max-sm:sr-only">
-              {data.viewer && data.mode === 'view' && !previewAccess
+              {data.viewer && !canEdit && !previewAccess
                 ? t('share.public.pillGuest')
-                : t('share.public.pill', { mode: t(data.mode === 'edit' ? 'share.public.editMode' : 'share.public.viewMode') })}
+                : t('share.public.pill', { mode: t(canEdit ? 'share.public.editMode' : 'share.public.viewMode') })}
             </span>
           </span>
         )}
@@ -183,7 +192,7 @@ export function SharedPageView() {
                 {error instanceof ApiError && error.status === 404 ? t('share.public.invalid') : t('share.public.loadFailed')}
               </div>
             )}
-            {data && <SharedPageBody payload={data} token={token!} headerActions={headerActions} />}
+            {data && <SharedPageBody payload={data} token={token!} headerActions={headerActions} docReadOnly={docReadOnly} />}
           </div>
         </div>
       </div>
@@ -421,89 +430,18 @@ function ShareNavTree({ token, rootPageId, rootTitle, nodes, currentId }: {
   );
 }
 
-/**
- * Fix/doc-share-role: an 'edit' share link's own `mode` is a STATIC verdict
- * from GET /api/share/:token — it says nothing about a visitor's own
- * session, which server/collab.ts's WS gate honours ahead of any `?share=`
- * token (session wins whenever it grants this page viewer+ access; see that
- * file's attachToServer). Mirrors BoardCanvas.tsx's identical fetch of
- * GET /api/pages/:id/my-role (session.effectivePageRole — the exact call the
- * WS upgrade itself makes) so the doc editor's `readOnly` prop matches what
- * the socket will actually accept, instead of trusting the link's own mode.
- *
- * Returns 'loading' until the verdict is known — never a premature `true`
- * that could let someone start typing into a room about to reject every
- * update. A confirmed-anonymous visitor (`sessionUser === null`) skips the
- * round trip entirely and falls straight to `staticEditable` (the link's own
- * mode) — there is no session role to ask for, same as before this fix.
- *
- * `enabled` gates the my-role fetch to the one branch that needs it (a doc
- * rendered in 'edit' mode) — called unconditionally either way (rules of
- * hooks), but a table/board/form/pdf page, or a doc opened in 'view' mode,
- * never spends the round trip on an answer nothing reads.
- */
-function useShareDocRole(pageId: string, staticEditable: boolean, enabled: boolean): boolean | 'loading' {
-  const sessionUser = useOptionalSessionUser();
-  const [role, setRole] = useState<SpaceRole | null | 'unknown'>('unknown');
-  // A three-way marker, not just `sessionUser?.id`: "still loading"
-  // (undefined) and "confirmed anonymous" (null) both hash to the same
-  // `undefined` id, which would leave the effect below never re-running for
-  // the undefined -> null transition — unlike editor/collab.ts's identical-
-  // looking dependency, where both states fall to the SAME anonUser()
-  // outcome, here they must reach different branches (stay 'unknown' vs.
-  // resolve to `null`).
-  const sessionKey = sessionUser === undefined ? 'loading' : sessionUser === null ? 'anon' : sessionUser.id;
-
-  useEffect(() => {
-    if (!enabled) {
-      setRole('unknown');
-      return;
-    }
-    setRole('unknown');
-    // Still waiting on GET /api/auth/state — stay 'unknown' rather than
-    // guessing; the effect reruns the moment it settles (sessionKey above).
-    if (sessionUser === undefined) return;
-    if (!sessionUser) {
-      setRole(null);
-      return;
-    }
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await api.getMyPageRole(pageId);
-        if (!cancelled) setRole(res.role ?? null);
-      } catch {
-        if (!cancelled) setRole(null);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- sessionKey stands in for sessionUser (object identity isn't stable across renders)
-  }, [pageId, enabled, sessionKey]);
-
-  if (role === 'unknown') return 'loading';
-  // `null`: no session access at all (including a genuinely anonymous
-  // visitor) — the link's own resolved mode is the only grant there is,
-  // exactly as before this fix. A real granted role governs outright,
-  // whichever way it points, same as the WS gate itself.
-  if (role === null) return staticEditable;
-  return role === 'editor' || role === 'admin';
-}
-
-function SharedPageBody({ payload, token, headerActions }: { payload: SharedPagePayload; token: string; headerActions: HTMLElement | null }) {
-  const { t } = useTranslation('app');
+function SharedPageBody({ payload, token, headerActions, docReadOnly }: {
+  payload: SharedPagePayload;
+  token: string;
+  headerActions: HTMLElement | null;
+  docReadOnly: boolean;
+}) {
   const { mode, page } = payload;
   // R23 tail: a page other than the token's own. The server already forces
   // mode:'view' on these; this flag additionally picks the STATIC board
   // surface below, because BoardEditor's share plumbing (fetch and save via
   // /api/share/:token with no page param) only ever talks about the ROOT board.
   const isChild = payload.rootPageId !== undefined && page.id !== payload.rootPageId;
-  // Only the doc 'edit' branch below reads this — every other kind/mode
-  // combination gets 'enabled: false' above, so the my-role round trip is
-  // never spent on an answer nothing reads.
-  const docRole = useShareDocRole(page.id, mode === 'edit', page.kind === 'doc' && mode === 'edit');
-
   if (page.kind === 'table') {
     // Round 26 (DATA TABLES), spec §12/§17.11. The role is the TOKEN's mode
     // and nothing else: a `view` link must never hand a guest an editable
@@ -591,23 +529,11 @@ function SharedPageBody({ payload, token, headerActions }: { payload: SharedPage
   }
 
   if (mode === 'edit') {
-    // Fix/doc-share-role: wait for the real verdict before mounting anything
-    // editable — a premature 'true' here would let someone start typing into
-    // a room the socket is about to reject every update from (see
-    // useShareDocRole's own docblock above). The wait is brief: for a
-    // genuinely anonymous guest it resolves the instant GET /api/auth/state
-    // settles to "no session", no extra round trip.
-    if (docRole === 'loading') {
-      return <div className="p-8 text-sm text-neutral-400">{t('ui.loading')}</div>;
-    }
-    // Live editing via the link: collabParams carries the share token as a WS
-    // query param (?share=<token> lands AFTER the room name — that's how
-    // server/collab.ts expects it). Only ever the ROOT page: child payloads
-    // arrive as mode:'view' from the server.
     const wsBase = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/collab`;
     return (
       <div className="min-h-0 flex-1">
         <PageEditor
+          key={`${token}:${page.id}`}
           pageId={page.id}
           space={page.space}
           pagePath={page.path}
@@ -619,15 +545,7 @@ function SharedPageBody({ payload, token, headerActions }: { payload: SharedPage
           // an edit link used to show a broken image in reading and an empty
           // one in live. Same token, same round-8 ?share= contract.
           shareToken={token}
-          // Fix/doc-share-role: the resolved verdict, not the link's own
-          // static mode — PageEditor itself also clamps mode to 'reading'
-          // whenever readOnly is true (see editor/index.tsx), so a viewer
-          // never even gets a CodeMirror view to type into.
-          readOnly={!docRole}
-          // Round 22 made 'reading' the app-wide default; an edit share link
-          // exists precisely so a guest can type, so it opens in live instead
-          // — moot when readOnly above forces 'reading' regardless.
-          defaultMode="live"
+          readOnly={docReadOnly}
         />
       </div>
     );

@@ -230,9 +230,8 @@ html[data-width='wide'] .folio-editor {
   font: 16px system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
 
-.folio-editor[data-mode='source'] .folio-props-body,
 .folio-editor[data-mode='live'] .folio-props-body {
-  font-size: 15px;
+  font-size: 1rem;
   font-family: var(--folio-ed-sans);
   padding-inline: 1.5rem;
 }
@@ -243,7 +242,6 @@ html[data-width='wide'] .folio-props-body {
   padding-inline: 0;
 }
 
-html[data-width='wide'] .folio-editor[data-mode='source'] .folio-props-body,
 html[data-width='wide'] .folio-editor[data-mode='live'] .folio-props-body {
   margin-inline: 3.5rem 1.5rem;
 }
@@ -313,7 +311,7 @@ html[data-width='wide'] .folio-editor[data-mode='live'] .folio-props-body {
 .folio-editor .cm-content > .folio-title-slot {
   padding: 0.25rem 1.5rem 0.75rem;
   font-family: var(--folio-ed-sans);
-  font-size: 15px;
+  font-size: 1rem;
 }
 
 /* The faint "+ Property" / "Properties (3)" row sits 6px out to the left so its
@@ -383,10 +381,6 @@ html[data-width='wide'] .folio-editor[data-mode='live'] .folio-props-body {
   }
 }
 
-/* Round 27: the command panel's show/hide button, between the badge and the
-   mode switch. Borrows the mode buttons' vocabulary — same pill, same pressed
-   fill — so the two read as one group rather than as a stray icon; `flex: none`
-   for the same reason the badge has it. */
 .folio-editor__panel-toggle {
   display: inline-flex;
   flex: none;
@@ -397,7 +391,7 @@ html[data-width='wide'] .folio-editor[data-mode='live'] .folio-props-body {
   padding: 0;
   appearance: none;
   /* Transparent rather than absent, so the pressed state's border does not
-     change the button's size and nudge the mode switch sideways. */
+     change the button's size on the chrome row. */
   border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
@@ -415,7 +409,6 @@ html[data-width='wide'] .folio-editor[data-mode='live'] .folio-props-body {
   color: var(--folio-ed-fg);
 }
 
-/* Shown: the button is filled in, the same way the current mode is. */
 .folio-editor__panel-toggle[aria-pressed='true'] {
   border-color: var(--folio-ed-border);
   background: var(--folio-ed-surface);
@@ -425,98 +418,6 @@ html[data-width='wide'] .folio-editor[data-mode='live'] .folio-props-body {
 .folio-editor__panel-toggle:focus-visible {
   outline: 2px solid var(--folio-ed-accent);
   outline-offset: 1px;
-}
-
-.folio-editor__modes {
-  display: inline-flex;
-  padding: 2px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--folio-ed-seg-track, #f5f5f5);
-}
-
-.folio-editor__mode {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: var(--folio-ed-muted);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  height: 28px;
-  padding: 0 0.625rem;
-  border-radius: 6px;
-  cursor: pointer;
-}
-
-.folio-editor__mode:hover {
-  color: var(--folio-ed-fg);
-}
-
-.folio-editor__mode[aria-pressed='true'] {
-  background: var(--folio-ed-seg-active, #fff);
-  color: var(--folio-ed-seg-active-fg, #171717);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 8%);
-}
-
-.folio-editor__mode:focus-visible {
-  outline: 2px solid var(--folio-ed-accent);
-  outline-offset: 1px;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .folio-editor {
-    --folio-ed-seg-track: #262626;
-    --folio-ed-seg-active: #404040;
-    --folio-ed-seg-active-fg: #fafafa;
-  }
-}
-:root[data-theme='dark'] .folio-editor {
-  --folio-ed-seg-track: #262626;
-  --folio-ed-seg-active: #404040;
-  --folio-ed-seg-active-fg: #fafafa;
-}
-
-/* The phone form of the mode switch (index.tsx's ModeMenu): one button naming
-   the current mode. Same pill as the segmented control it replaces, so the row
-   keeps its look; only desktop renders the three-way version. */
-.folio-editor__mode-menu {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 0.2rem;
-  max-width: 11rem;
-  height: 28px;
-  padding: 0 0.4rem 0 0.6rem;
-  appearance: none;
-  border: 0;
-  border-radius: 8px;
-  background: var(--folio-ed-seg-track, #f5f5f5);
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--folio-ed-fg);
-  font: inherit;
-  cursor: pointer;
-}
-
-.folio-editor__mode-menu:focus-visible {
-  outline: 2px solid var(--folio-ed-accent);
-  outline-offset: 1px;
-}
-
-/* "Live edit" is the long one; it may ellipsize rather than wrap the
-   chrome row onto a second line. */
-.folio-editor__mode-current {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.folio-editor__mode-caret {
-  flex: none;
-  width: 12px;
-  height: 12px;
-  color: var(--folio-ed-muted);
 }
 
 .folio-editor__readonly {
@@ -558,6 +459,14 @@ html[data-width='wide'] .folio-editor[data-mode='live'] .folio-props-body {
   min-height: 0;
 }
 
+.folio-editor__backlinks {
+  --md-border: var(--folio-ed-border);
+  --md-fg-muted: var(--folio-ed-muted);
+  --md-link: var(--folio-ed-accent);
+  padding-inline: 1.5rem;
+  white-space: normal;
+}
+
 .folio-editor__surface .cm-editor {
   height: 100%;
 }
@@ -566,12 +475,16 @@ html[data-width='wide'] .folio-editor[data-mode='live'] .folio-props-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 1.5rem 1.5rem 40vh;
+  padding: 1.5rem 0 40vh;
 }
 
 .folio-editor__prose {
   max-width: var(--folio-ed-measure);
   margin-inline: auto;
+}
+
+html[data-width='wide'] .folio-editor__prose > .folio-markdown {
+  max-width: none;
 }
 
 /* ---------------------------------------------------- markdown structure -- */
@@ -738,7 +651,17 @@ html[data-width='wide'] .folio-editor[data-mode='live'] .folio-props-body {
 }
 
 .folio-editor .cm-md-code-line {
+  position: relative;
   font-family: var(--folio-ed-mono);
+  background: var(--folio-ed-surface);
+}
+
+.folio-editor .cm-md-code-line:has(.folio-code-copy) {
+  padding-inline-end: 2.5em;
+}
+.folio-editor .cm-md-code-line .folio-code-copy {
+  top: 0;
+  color: var(--folio-ed-muted);
   background: var(--folio-ed-surface);
 }
 
@@ -3148,6 +3071,7 @@ ol.cm-md-cell-list > .cm-md-cell-line { list-style: decimal; }
   }
 
   /* The lines pad 1rem here (below); the slot under the title follows them. */
+  .folio-editor__backlinks,
   .folio-editor .cm-content > .folio-title-slot {
     padding-inline: 1rem;
   }
@@ -3159,8 +3083,6 @@ ol.cm-md-cell-list > .cm-md-cell-line { list-style: decimal; }
     padding-inline: 2.5rem 1rem;
   }
 
-  html .folio-editor[data-mode='source'] .folio-props-body,
-  html[data-width='wide'] .folio-editor[data-mode='source'] .folio-props-body,
   html .folio-editor[data-mode='live'] .folio-props-body,
   html[data-width='wide'] .folio-editor[data-mode='live'] .folio-props-body {
     margin-inline: 0;
@@ -3170,26 +3092,6 @@ ol.cm-md-cell-list > .cm-md-cell-line { list-style: decimal; }
   .folio-editor__panel-toggle {
     width: 24px;
     height: 24px;
-  }
-
-  /* Below this width index.tsx renders ModeMenu instead, so these two are a
-     fallback for a browser with no `matchMedia` to tell it which one to build.
-     Left in place rather than deleted: it costs nothing and the row still has
-     to survive if the JS breakpoint ever fails to fire. */
-  .folio-editor__modes {
-    flex: none;
-  }
-
-  .folio-editor__mode {
-    padding: 0.25rem 0.45rem;
-  }
-
-  /* Round 26: the one-button switch. Its label may take what the row has left
-     after the badge and stop there — at 375px "Live edit" would
-     otherwise be wide enough on its own to wrap the line. */
-  .folio-editor__mode-menu {
-    max-width: 9.5rem;
-    padding: 0.3rem 0.3rem 0.3rem 0.5rem;
   }
 
   .folio-editor__readonly {
@@ -3262,7 +3164,11 @@ ol.cm-md-cell-list > .cm-md-cell-line { list-style: decimal; }
   }
 
   .folio-editor__reading {
-    padding: 1rem 1rem 40vh;
+    padding: 1rem 0 40vh;
+  }
+
+  .folio-editor__prose > .folio-markdown {
+    padding-inline: 1rem;
   }
 
   .folio-editor__hint {

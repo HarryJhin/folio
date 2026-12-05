@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AlertTriangle,
@@ -16,9 +16,10 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { scrollActiveEditorToHeading, scrollActiveEditorToOffset } from '../../editor';
-import { extractHeadings, HEADING_ID_PREFIX } from '../../markdown/headings';
-import { extractNotes, type NoteKind } from '../../markdown/notes';
-import { extractTodos } from '../../markdown/todos';
+import { HEADING_ID_PREFIX } from '../../markdown/headings';
+import { localizeNotes, type NoteKind } from '../../markdown/notes';
+import { useOutlineAnalysis } from './useOutlineAnalysis';
+import type { OutlineAnalysis } from './analyzeOutline';
 import { flashEditorTodo, flashReadingNote, flashReadingTodo } from './todoFlash';
 import { setPanelHidden, usePanelHidden, useRegisterPanel, useToolbarButtonMounted } from './panelVisibility';
 import { useLocalStorage } from '../hooks';
@@ -129,20 +130,25 @@ export interface OutlinePanelProps {
  * below.
  */
 export function OutlinePanel({ markdown, pageId, title }: OutlinePanelProps) {
-  const { t } = useTranslation('app');
   // Live text wins while someone is typing; the server snapshot is the
   // fallback for reading-only surfaces and for the moment before the collab
   // session connects.
   const live = useLiveDocText(pageId);
-  const source = live ?? markdown;
-  const allHeadings = useMemo(() => extractHeadings(source), [source]);
+  const analysis = useOutlineAnalysis(pageId, live ?? markdown);
+  return <OutlinePanelContent pageId={pageId} title={title} analysis={analysis} />;
+}
+
+const OutlinePanelContent = memo(function OutlinePanelContent({
+  pageId, title, analysis,
+}: Pick<OutlinePanelProps, 'pageId' | 'title'> & { analysis: OutlineAnalysis }) {
+  const { t, i18n } = useTranslation('app');
+  const { headings: allHeadings, notes: notePreviews, todos } = analysis;
   const headings = useMemo(() => {
     const first = allHeadings[0];
     if (first && first.level === 1 && title !== undefined && first.text.trim().toLowerCase() === title.trim().toLowerCase()) return allHeadings.slice(1);
     return allHeadings;
   }, [allHeadings, title]);
-  const notes = useMemo(() => extractNotes(source), [source]);
-  const todos = useMemo(() => extractTodos(source), [source]);
+  const notes = useMemo(() => localizeNotes(notePreviews), [notePreviews, i18n.language]);
   const [outlineOpen, setOutlineOpen] = useLocalStorage('folio:outline-open', true);
   // Round 30 tail (owner, 11.09: "now notes open only together with the
   // outline, and they have to be independent"): the two lists are separate reading aids
@@ -517,4 +523,4 @@ export function OutlinePanel({ markdown, pageId, title }: OutlinePanelProps) {
       )}
     </>
   );
-}
+});

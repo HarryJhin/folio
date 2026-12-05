@@ -109,7 +109,7 @@ what is not there.
 9. **Obsidian markup is read, not written.** Wikilinks and embeds
    (`[[Note]]`, `![[image.png]]`, `![[Note#Heading]]`), `%%comments%%`, `#tags`,
    block ids (`^id`), `$formulas$` and callouts of any type are drawn in
-   Reading, Live and Source and printed in PDF/DOCX, but the files are never
+   the reader and the editor and printed in PDF/DOCX, but the files are never
    rewritten to use them: the `[[` picker in the editor still inserts a plain
    relative link, and wikilinks are only ever rewritten when the page they
    point at is renamed or moved — never "while we are at it". Not supported:
@@ -117,7 +117,7 @@ what is not there.
    plugins, an inline PDF viewer or audio/video player for `![[file.pdf]]` (a
    link to the file instead), per-type callout colours and icons (Obsidian's
    types map onto five looks), and Obsidian's rule that an unclosed `%%` hides
-   the rest of the note (it stays text here). In the Live editor an image embed written as `![[image.png]]` shows as its name, not as the picture (Reading, PDF and DOCX show the picture; `![](image.png)` is a picture everywhere), and a note embed is not drawn inline while editing. Space files (attachments, `assets/`) are indexed as files, not as pages: they are
+   the rest of the note (it stays text here). Space files (attachments, `assets/`) are indexed as files, not as pages: they are
    not in the tree or in search, an attachment is found by name with Obsidian's rules
    and a missing one is listed among unresolved links. A `.base` file is a
    page (see "Obsidian Bases" below) and a `.canvas` is a view-only page (see 3). Properties are written only in Folio's own format: a Folio key

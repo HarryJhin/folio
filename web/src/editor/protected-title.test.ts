@@ -1,17 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { EditorState } from '@codemirror/state';
-import { ensureProtectedPageTitle, protectPageTitle } from './protected-title';
+import { missingTitleChange, protectPageTitle } from './protected-title';
+
+function repairedTitle(markdown: string, title: string): string {
+  const state = EditorState.create({ doc: markdown });
+  return state.update({ changes: missingTitleChange(state.doc, title) }).newDoc.toString();
+}
 
 describe('protected page title', () => {
   it('repairs an erased title without losing the body', () => {
-    expect(ensureProtectedPageTitle('Body\n', 'Page')).toBe('# Page\n\nBody\n');
-    expect(ensureProtectedPageTitle('#   \nBody', 'Page')).toBe('# Page\nBody');
+    expect(repairedTitle('Body\n', 'Page')).toBe('# Page\n\nBody\n');
+    expect(repairedTitle('#   \nBody', 'Page')).toBe('# Page\nBody');
   });
 
   it('takes an H1 below blank lines as the title (no duplicate), and never eats a `##` line', () => {
-    expect(ensureProtectedPageTitle('\n# Tabs\n\nBody', 'Tabs')).toBe('\n# Tabs\n\nBody');
-    expect(ensureProtectedPageTitle('\n\n# Tabs', 'Other')).toBe('\n\n# Tabs');
-    expect(ensureProtectedPageTitle('## Section\n\nBody', 'Page')).toBe('# Page\n\n## Section\n\nBody');
+    expect(repairedTitle('\n# Tabs\n\nBody', 'Tabs')).toBe('\n# Tabs\n\nBody');
+    expect(repairedTitle('\n\n# Tabs', 'Other')).toBe('\n\n# Tabs');
+    expect(repairedTitle('## Section\n\nBody', 'Page')).toBe('# Page\n\n## Section\n\nBody');
   });
 
   it('does not guard a page whose first line is not its H1: a blank line above the heading stays editable', () => {

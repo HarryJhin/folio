@@ -15,9 +15,9 @@
  * folded bracket would need the caret guards of link-guard.ts, and a formula or
  * a comment is exactly the text an author wants to see as typed.
  */
-import type { Tree } from '@lezer/common';
+import type { SyntaxNode, Tree } from '@lezer/common';
 import { matchBlockIdAtEnd } from '@shared/ofm/blockId';
-import { scanOfm, type OfmToken, type Range, type WikilinkToken } from '@shared/ofm/scan';
+import { scanOfm, type MathToken, type OfmToken, type Range, type WikilinkToken } from '@shared/ofm/scan';
 import { splitWikilinkInner } from '@shared/ofm/wikilink';
 import type { DocText, InlineSpec, Span } from './live-decorations';
 
@@ -172,6 +172,44 @@ export function ofmOwned(doc: DocText, tree: Tree): OfmOwned {
  */
 export function ofmOwns(owned: OfmOwned, from: number, to: number): boolean {
   return ofmClaims(owned.wikilinks, from, to) || ofmContains(owned.opaque, from, to);
+}
+
+export function ofmTokenAt(doc: DocText, tree: Tree, pos: number): OfmToken | undefined {
+  const { tokens } = analyse(doc, tree);
+  const token = tokens[firstEndingAfter(tokens, pos)];
+  return token && token.from <= pos ? token : undefined;
+}
+
+export function ofmBlockPosition(doc: DocText, tree: Tree, id: string): number | undefined {
+  const { blockIds } = analyse(doc, tree);
+  const span = blockIds.find(span => doc.sliceString(span.from + 1, span.to).toLowerCase() === id.toLowerCase());
+  if (!span) return undefined;
+  for (let node = tree.resolveInner(span.from, 1); node; node = node.parent!) {
+    if (!PARAGRAPH_NODES.has(node.name)) continue;
+    const standalone = doc.sliceString(node.from, node.to).trim() === doc.sliceString(span.from, span.to);
+    return standalone && node.prevSibling ? node.prevSibling.from : node.from;
+  }
+  return span.from;
+}
+
+export function* mathIn(doc: DocText, tree: Tree, from: number, to: number): Generator<MathToken> {
+  const { tokens } = analyse(doc, tree);
+  for (let i = firstEndingAfter(tokens, from); i < tokens.length && tokens[i].from < to; i++) {
+    const token = tokens[i];
+    if (token.kind !== 'math' || token.from < from || token.to > to) continue;
+    for (let node: SyntaxNode | null = tree.resolveInner(token.from, 1); node; node = node.parent) {
+      if (NO_TAG_NODES.has(node.name)) break;
+      if (node.from <= from && node.to >= to) {
+        yield token;
+        break;
+      }
+    }
+  }
+}
+
+export function ofmEmbedAt(doc: DocText, tree: Tree, from: number, to: number): WikilinkToken | undefined {
+  const token = ofmTokenAt(doc, tree, from);
+  return token?.kind === 'wikilink' && token.embed && token.from === from && token.to === to ? token : undefined;
 }
 
 export interface OfmLive extends OfmOwned {

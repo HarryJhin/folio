@@ -14,6 +14,7 @@ const COLLAPSED_KEY_PREFIX = 'folio:collapsed:';
 /** Applies (or clears) the collapsed look for every section from a set of collapsed slugs; markdown.css shows the body or the stub based on this one class. */
 export function applyCollapseState(container: HTMLElement, collapsedSlugs: ReadonlySet<string>): void {
   for (const section of Array.from(container.querySelectorAll<HTMLElement>('.folio-collapsible'))) {
+    if (container.matches('.folio-md-segment') && section.closest('.folio-md-segment') !== container) continue;
     const slug = section.dataset.collapseSlug;
     section.classList.toggle('folio-collapsible--collapsed', !!slug && collapsedSlugs.has(slug));
   }

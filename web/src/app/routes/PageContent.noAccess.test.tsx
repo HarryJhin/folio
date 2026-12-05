@@ -7,17 +7,19 @@
  *    the caller has no role in the route's space.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import i18next from 'i18next';
-import type { SpaceRole } from '@shared/contracts';
+import type { PageDoc, SpaceRole } from '@shared/contracts';
 import { ApiError, api } from '../api';
 import { PageView } from './PageView';
+import { PageContent } from './PageContent';
 import '../i18n/register';
 
-// Only the error screens are under test; the editors are heavy and irrelevant.
-vi.mock('../../editor', () => ({ PageEditor: () => null }));
+vi.mock('../../editor', () => ({
+  PageEditor: ({ readOnly }: { readOnly: boolean }) => <div data-testid="document" data-readonly={readOnly} />,
+}));
 vi.mock('../../diagrams', () => ({ BoardEditor: () => null }));
 vi.mock('../Shell', () => ({ useSetHeaderInfo: () => undefined }));
 
@@ -40,17 +42,18 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function renderPage() {
+function renderPage(embedded = false) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={['/s/secret/p/page-1']}>
         <Routes>
-          <Route path="/s/:space/p/:id" element={<PageView />} />
+          <Route path="/s/:space/p/:id" element={embedded ? <PageContent id="page-1" embedded /> : <PageView />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return queryClient;
 }
 
 describe('PageContent, a page that did not open', () => {
@@ -81,5 +84,47 @@ describe('PageContent, a page that did not open', () => {
     expect(screen.queryByText('404')).toBeNull();
     expect(await screen.findByRole('button', { name: 'Request access' })).toBeTruthy();
     expect(state).toHaveBeenCalledWith('page-1');
+  });
+});
+
+describe('PageContent document access', () => {
+  const page: PageDoc = {
+    id: 'page-1', space: 'secret', path: 'guide.md', title: 'Guide', kind: 'doc',
+    order: 0, status: 'published', updatedAt: '2026-01-01T00:00:00Z', markdown: '# Guide',
+  };
+
+  it('enables the editor only after the page grants it, then follows a change of role', async () => {
+    role.current = 'editor';
+    vi.spyOn(api, 'getPage').mockResolvedValue(page);
+    let confirmRole!: (value: { role: SpaceRole }) => void;
+    const pending = new Promise<{ role: SpaceRole }>((resolve) => { confirmRole = resolve; });
+    const probe = vi.spyOn(api, 'getMyPageRole').mockReturnValue(pending);
+    const client = renderPage();
+
+    await waitFor(() => expect(probe).toHaveBeenCalled());
+    expect(screen.queryByTestId('document')?.dataset.readonly).not.toBe('false');
+    await act(async () => confirmRole({ role: 'editor' }));
+    await waitFor(() => expect(screen.getByTestId('document').dataset.readonly).toBe('false'));
+
+    probe.mockRejectedValueOnce(new TypeError('Network unavailable'));
+    await client.refetchQueries({ queryKey: ['page-alive', page.id] });
+    expect(screen.getByTestId('document').dataset.readonly).toBe('false');
+
+    probe.mockResolvedValue({ role: 'viewer' });
+    await client.refetchQueries({ queryKey: ['page-alive', page.id] });
+    await waitFor(() => expect(screen.getByTestId('document').dataset.readonly).toBe('true'));
+
+    probe.mockResolvedValue({ role: null });
+    await client.refetchQueries({ queryKey: ['page-alive', page.id] });
+    expect(await screen.findByRole('heading', { name: 'No access' })).toBeTruthy();
+    expect(screen.queryByTestId('document')).toBeNull();
+  });
+
+  it('keeps a current document in a comparison read-only when its page grant is viewer', async () => {
+    role.current = 'admin';
+    vi.spyOn(api, 'getPage').mockResolvedValue(page);
+    vi.spyOn(api, 'getMyPageRole').mockResolvedValue({ role: 'viewer' });
+    renderPage(true);
+    await waitFor(() => expect(screen.getByTestId('document').dataset.readonly).toBe('true'));
   });
 });

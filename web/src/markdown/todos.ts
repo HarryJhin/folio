@@ -1,11 +1,8 @@
-import { unified } from 'unified';
-import remarkParse from 'remark-parse';
-import remarkGfm from 'remark-gfm';
-import { remarkUnderline } from '@shared/underline';
 import { phrasingToPlainText } from '@shared/inlineText';
 import { findTodoOffsets, isBareAddressText } from '@shared/todo';
 import type { Heading, Paragraph, PhrasingContent, Root, RootContent, TableCell } from 'mdast';
 import { stripFrontmatter } from './frontmatter';
+import { parseMarkdownBody } from './headings';
 import { findMentionTokens } from './mentions';
 
 export interface TodoEntry {
@@ -47,8 +44,11 @@ function htmlText(value: string): string {
  */
 export function extractTodos(markdown: string): TodoEntry[] {
   const body = stripFrontmatter(markdown);
-  const shift = markdown.length - body.length;
-  const tree = unified().use(remarkParse).use(remarkGfm).use(remarkUnderline).parse(body) as Root;
+  return todosFromTree(parseMarkdownBody(body), body, markdown.length - body.length);
+}
+
+export function todosFromTree(tree: Root, body: string, shift: number): TodoEntry[] {
+  let bodyLines: string[] | undefined;
   const out: TodoEntry[] = [];
   let counter = 0;
 
@@ -85,9 +85,14 @@ export function extractTodos(markdown: string): TodoEntry[] {
       const exact = inSource.length === offsets.length;
       const startLine = (node.position?.start.line ?? 1) - (container.position?.start.line ?? 1);
 
+      let lineIndex = startLine;
+      let nextBreak = source.indexOf('\n');
       offsets.forEach((_offset, k) => {
         const inNode = exact ? inSource[k] : 0;
-        const lineIndex = startLine + (source.slice(0, inNode).match(/\n/g)?.length ?? 0);
+        while (nextBreak !== -1 && nextBreak < inNode) {
+          lineIndex++;
+          nextBreak = source.indexOf('\n', nextBreak + 1);
+        }
         found.push({ lineIndex, pos: start + inNode, index: counter });
         counter += 1;
       });
@@ -108,8 +113,8 @@ export function extractTodos(markdown: string): TodoEntry[] {
     for (const match of found) {
       if (seen.has(match.lineIndex)) continue;
       seen.add(match.lineIndex);
-      const rawLine = body.split('\n')[(container.position?.start.line ?? 1) - 1 + match.lineIndex] ?? '';
-      const text = (lines[match.lineIndex] ?? rawLine).trim();
+      const rawIndex = (container.position?.start.line ?? 1) - 1 + match.lineIndex;
+      const text = (lines[match.lineIndex] ?? (bodyLines ??= body.split('\n'))[rawIndex] ?? '').trim();
       out.push({
         text,
         assignees: [...new Set([...(handles.get(match.lineIndex) ?? []), ...rowHandles])],

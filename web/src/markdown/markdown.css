@@ -358,7 +358,7 @@ html[data-theme='dark'] .folio-markdown .md-alert-caution { --alert-accent: #ff7
   /* The <pre>'s 1.55 lines, measured in the <code>'s smaller font (0.85em). */
   line-height: calc(1.55 / 0.85);
 }
-.folio-markdown .folio-code-copy {
+:is(.folio-markdown, .cm-md-code-line) .folio-code-copy {
   all: unset;
   box-sizing: border-box;
   position: absolute;
@@ -375,22 +375,22 @@ html[data-theme='dark'] .folio-markdown .md-alert-caution { --alert-accent: #ff7
   cursor: pointer;
 }
 @media (hover: hover) {
-  .folio-markdown .folio-code-copy:hover {
+  :is(.folio-markdown, .cm-md-code-line) .folio-code-copy:hover {
     color: var(--md-fg);
     background: var(--md-border);
   }
 }
-.folio-markdown .folio-code-copy:focus-visible {
+:is(.folio-markdown, .cm-md-code-line) .folio-code-copy:focus-visible {
   outline: 2px solid var(--md-link);
   outline-offset: 1px;
 }
-.folio-markdown .folio-code-copy[data-copied] { color: var(--md-ok); }
-.folio-markdown .folio-code-copy svg {
+:is(.folio-markdown, .cm-md-code-line) .folio-code-copy[data-copied] { color: var(--md-ok); }
+:is(.folio-markdown, .cm-md-code-line) .folio-code-copy svg {
   width: 1em;
   height: 1em;
 }
 @media print {
-  .folio-markdown .folio-code-copy { display: none; }
+  :is(.folio-markdown, .cm-md-code-line) .folio-code-copy { display: none; }
   .folio-markdown .folio-code-block[data-copy]:not([data-language]) > pre { padding-right: 1.1em; }
 }
 
@@ -935,12 +935,12 @@ html[data-theme='dark'] .folio-glossary-tip {
 
 /* Backlinks ------------------------------------------------------------------ */
 
-.folio-markdown .folio-backlinks {
+:is(.folio-markdown, .folio-editor__backlinks) .folio-backlinks {
   margin-top: 3em;
   padding-top: 1.5em;
   border-top: 1px solid var(--md-border);
 }
-.folio-markdown .folio-backlinks-title {
+:is(.folio-markdown, .folio-editor__backlinks) .folio-backlinks-title {
   margin: 0 0 0.75em;
   font-size: 0.8rem;
   font-weight: 700;
@@ -948,7 +948,7 @@ html[data-theme='dark'] .folio-glossary-tip {
   letter-spacing: 0.04em;
   color: var(--md-fg-muted);
 }
-.folio-markdown .folio-backlinks ul {
+:is(.folio-markdown, .folio-editor__backlinks) .folio-backlinks ul {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -956,7 +956,7 @@ html[data-theme='dark'] .folio-glossary-tip {
   flex-direction: column;
   gap: 0.35em;
 }
-.folio-markdown .folio-backlinks button {
+:is(.folio-markdown, .folio-editor__backlinks) .folio-backlinks button {
   all: unset;
   cursor: pointer;
   color: var(--md-link);
@@ -964,7 +964,7 @@ html[data-theme='dark'] .folio-glossary-tip {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.folio-markdown .folio-backlinks button:hover { opacity: 0.8; }
+:is(.folio-markdown, .folio-editor__backlinks) .folio-backlinks button:hover { opacity: 0.8; }
 
 /* Inline "page not found" hint shown when a relative link fails to resolve -- */
 

@@ -2,6 +2,11 @@
 
 Changes integrated into the `custom` branch, dated by source commit. Since 2026-11-28 the branch builds on upstream `main` at `726bf53`, six commits after Folio 0.4.6. The first entries cover the fork from `726bf53` through `8b196e0`. [Compare the two revisions](https://github.com/HarryJhin/folio/compare/726bf539b7ef592ec84947916f09a278261df482...8b196e0da096b1fa2e5fa962465e839464ca4319).
 
+## 2026-12-05
+
+- Documents open for reading or inline editing according to page permissions. The desktop and mobile mode selectors have been removed. Editors can change text and properties directly, and opening a document leaves its Markdown untouched.
+- Collaborative readers keep unchanged document blocks and their keyboard focus while edits arrive. The outline, notes and to-dos share a background Markdown analysis.
+
 ## 2026-12-04
 
 - An opt-in blog space supports scheduled publication, withdrawal, fixed article URLs and an automatic table of contents. Previously shared page IDs redirect to the article. Editors can keep an existing article with an unknown publication date online without assigning it a date.

@@ -207,9 +207,9 @@ describe('PropertiesPanel', () => {
     expect((screen.getByRole('textbox', { name: 'title' }) as HTMLInputElement).value).toBe('Roadmap');
   });
 
-  it('reading mode: an editor of the page gets values only — no editors, no add, no remove, no type picker', async () => {
+  it('shows only property values when the page is read-only', async () => {
     stubNetwork(BASE); // the server says the caller may edit
-    renderPanel({ canEdit: false }); // PageContent passes canEdit=false in reading mode
+    renderPanel({ canEdit: false });
     await openPanel();
 
     expect(screen.getByText('Roadmap')).toBeTruthy();
@@ -364,7 +364,7 @@ describe('PagePropertiesPopover (tables, forms, boards, files)', () => {
 describe('PageTitleProperties (under the page title)', () => {
   const EMPTY: PagePropertiesResponse = { ...BASE, properties: { id: '01ABC' }, types: { id: 'text' } };
 
-  function renderTitle(props: { canEdit: boolean; onStartEditing?: () => void; reviewedMarkdown?: () => string | undefined }) {
+  function renderTitle(props: { canEdit: boolean; reviewedMarkdown?: () => string | undefined }) {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
     return render(
       <QueryClientProvider client={client}>
@@ -398,18 +398,12 @@ describe('PageTitleProperties (under the page title)', () => {
     expect(screen.queryByRole('combobox', { name: 'Property name' })).toBeNull();
   });
 
-  it('shows a viewer nothing on an empty page, and sends an editor in reading mode to Live edit', async () => {
+  it('hides the property controls from a viewer on an empty page', async () => {
     stubNetwork(EMPTY);
-    const { container, unmount } = renderTitle({ canEdit: false });
+    const { container } = renderTitle({ canEdit: false });
     await waitFor(() => expect(container.querySelector('.folio-title-props')).toBeNull());
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.queryByRole('button')).toBeNull();
-    unmount();
-
-    const startEditing = vi.fn();
-    renderTitle({ canEdit: false, onStartEditing: startEditing });
-    await userEvent.click(await screen.findByRole('button', { name: 'Add property' }));
-    expect(startEditing).toHaveBeenCalledTimes(1);
   });
 
   /** The page's own query (verification) and the people picker, on top of the properties stub; returns the verification PUT bodies. */
@@ -487,7 +481,7 @@ describe('PageTitleProperties (under the page title)', () => {
   });
   const VERIFICATION = { state: 'verified', owner: 'ann', verified: '2026-10-01', reviewBy: '2026-12-01' };
 
-  it('reading mode shows owner, verified and review values without fields or the button, and counts them once', async () => {
+  it('shows a viewer the owner, verification and review values, counted once', async () => {
     stubVerification(WITH_OWNER, VERIFICATION);
     renderTitle({ canEdit: false });
     await openToggle('Properties (3)');

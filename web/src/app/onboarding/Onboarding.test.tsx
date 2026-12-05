@@ -162,14 +162,14 @@ describe('Onboarding — a first run (no space yet)', () => {
     ]);
   });
 
-  it('opens a first DOCUMENT ready to type in — through router state, never the URL', async () => {
+  it('opens the first document at its regular address without a mode override', async () => {
     stubFetch();
     renderAt('/', <Onboarding />);
     await screen.findByRole('heading', { name: /What do you want to create first/ });
     click('Continue');
     click('Continue');
     click('Create my first document');
-    await waitFor(() => expect(screen.getByTestId('landed').textContent).toBe('/s/team-wiki/p/P1|{"startEditing":true}'));
+    await waitFor(() => expect(screen.getByTestId('landed').textContent).toBe('/s/team-wiki/p/P1|null'));
   });
 
   it('names the space by default when the field is left empty', async () => {

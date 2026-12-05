@@ -9,6 +9,7 @@ import {
   mountedEditorView,
   scrollActiveEditorToHeading,
   scrollToHeading,
+  scrollToDocumentFragment,
   setMountedEditorView,
 } from './scroll-to-heading';
 
@@ -132,5 +133,26 @@ describe('the mounted editor view', () => {
     clearMountedEditorView(first.view);
     expect(mountedEditorView()).toBe(second.view);
     clearMountedEditorView(second.view);
+  });
+});
+
+
+describe('document URL fragments', () => {
+  const markdown = '# Title\n\n## North Wing\n\nFirst line\nsecond line ^South-1\n\n`hidden ^ignored`';
+  it.each([
+    ['#north-wing', '## North Wing'], ['#user-content-north-wing', '## North Wing'], ['#%5Esouth-1', 'First line'],
+  ])('scrolls to %s without moving the selection or taking focus', (hash, text) => {
+    const stub = stubView(markdown);
+    expect(scrollToDocumentFragment(stub.view, hash)).toBe(true);
+    const effect = stub.dispatched[0].effects as { value: { range: { from: number } } };
+    expect(effect.value.range.from).toBe(markdown.indexOf(text));
+    expect(stub.dispatched[0].selection).toBeUndefined();
+    expect(stub.focused).toBe(0);
+  });
+  it('ignores an anchor inside code and a malformed URL fragment', () => {
+    const stub = stubView(markdown);
+    expect(scrollToDocumentFragment(stub.view, '#^ignored')).toBe(false);
+    expect(scrollToDocumentFragment(stub.view, '#%zz')).toBe(false);
+    expect(stub.dispatched).toEqual([]);
   });
 });

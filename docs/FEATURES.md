@@ -31,13 +31,10 @@ extension.
 
 ## 2. Editor
 
-Three modes, switched at the top right:
-
-- **Reading** — the default when any link is opened;
-- **Live edit** — editing with the markup rendered as you type;
-- **Source** — plain Markdown.
-
-A reader without edit rights sees Reading only.
+A document opens according to the visitor's effective page access. Viewers can
+read it. Editors can click into the formatted text to type, with changes shared
+through the existing collaboration session. The same rule applies in page
+comparisons. Historical versions are read-only.
 
 **What can be inserted** (with `/` or the toolbar): headings, lists (bulleted,
 numbered, checklist), a table, a code block, a **Mermaid diagram** (with a
@@ -45,7 +42,7 @@ visual editor), an image, a link, a quote, **callouts** (`> [!NOTE]`, `tip`,
 `important`, `warning`), a collapsible details block, emoji, a divider, and
 `::pagetree` — a live tree of child pages right in the text.
 
-**Code blocks in Reading** have the colours Live edit gives keywords, strings,
+**Read-only code blocks** use the same colours as the editor for keywords, strings,
 numbers, comments, functions, types, properties and punctuation. The same goes
 wherever Folio draws a page for reading: a public site and the answers of
 "Ask Folio AI" on it, a share link, history and the cards of an Obsidian
@@ -59,11 +56,12 @@ written and shows a check mark for a moment. A long line scrolls sideways; in a
 block without a header row it is cut before the button, not under it. Print
 leaves the button out and keeps the header row. The button is not shown when the
 page is not a secure context (plain HTTP to any address but a loopback one such
-as `localhost`), where the browser offers no clipboard to write to.
+as `localhost`), where the browser offers no clipboard to write to. Editors can
+also copy code from a block with the same button.
 
 **Obsidian markup is read, not written.** A vault's notes look right in Folio:
 the files are never changed, Folio only draws what is already in the text, in
-Reading, Live and Source alike.
+both the reader and the editor.
 
 - `[[Note]]`, `[[Note|alias]]`, `[[Note#Heading]]`, `[[Note#^block]]` and
   `[[#Heading]]` are links to pages, resolved through the page index (the
@@ -83,8 +81,8 @@ Reading, Live and Source alike.
   `> [!type] Title`, nested, any type in any case — an unknown type is drawn as a
   note, and GitHub's five alerts are the same component (Obsidian's `info`,
   `faq`, `danger` ... map onto the five looks).
-- `%%comments%%` (inline and block) are hidden in Reading and in PDF/DOCX
-  export, dimmed in Live, visible in Source, and left out of search. An unclosed
+- `%%comments%%` (inline and block) are hidden in read-only documents and in PDF/DOCX
+  export, dimmed in the editor, and left out of search. An unclosed
   `%%` stays text. A comment is not a way to keep something secret: the text
   stays in the file, in Git and in MCP.
 - A `^block-id` at the end of a paragraph is a hidden anchor; `#tag` and `#a/b`
@@ -107,7 +105,7 @@ The text is stored as typed and shown in capitals. Tags work in table cells,
 are found by search under their text, are drawn as badges in PDF and DOCX
 export, and arrive from a Confluence import as the same tag.
 
-**Copy and paste** — copying or cutting in Live edit keeps the formatting: the
+**Copy and paste** — copying or cutting in the editor keeps the formatting: the
 clipboard holds the selection as Markdown (plain text) and as rendered HTML, so
 a pasted result keeps bold, links, highlights and status tags in Slack, Google
 Docs or mail. Pasting such HTML into Folio turns it back into Markdown.
@@ -117,8 +115,7 @@ formatting; `[[` picks a page (an ordinary relative link is written to disk,
 not a private dialect); `@` mentions a person; an outline panel on the right;
 a page cover and icon; image attachments.
 
-A link to a Folio page is shown in Reading mode as the **page title**, not as
-a URL.
+Read-only documents show the **page title** for a link to a Folio page.
 
 **Templates.** A template is any page in the space's `_templates/` folder: a
 document, whiteboard, data table, form, base, or a whole page with subpages.
@@ -154,8 +151,8 @@ is present.
 
 Authorship reaches the Git commit: the history shows who changed the page.
 
-**Comments on text.** In a document, select a passage and press **Comment** (in
-Live edit or Reading) to start a thread; the passage is highlighted and the
+**Comments on text.** In a document, select a passage and press **Comment**
+to start a thread; the passage is highlighted and the
 **Comments** panel lists open threads, resolved ones behind "Show resolved".
 Anyone who can see the page can comment and reply; the author edits or deletes
 their own comments; the person who started a thread or a page editor resolves
@@ -377,8 +374,8 @@ the line number.
   created in). "Save as base…" in the quick switcher's search (editors, inside a
   space) turns `tag:`, `kind:`, `status:`, `in:` and `prop:` into Obsidian
   filter statements; words and phrases are dropped, and the dialog says so.
-- **`base` code blocks in documents** show the same view (in Reading mode and as
-  a live widget in the editor; read-only, a click reveals the source), with `this`
+- **`base` code blocks in documents** show the same view (in read-only documents and as
+  a widget in the editor; read-only, a click reveals the source), with `this`
   meaning the document. Share links show a note instead, because a base
   exposes properties; a public site shows the view over its public pages
   (section 7).
@@ -509,13 +506,12 @@ Data tables, forms, file uploads and templates need a connection.
   Folio does not run MDX, and the editor works on the text of the file, so what
   it does not understand comes back from a save byte for byte: `import` / `export`
   lines, JSX components (`<Aside>`, `<Tabs>`, `<Card />`, nested ones, with
-  Markdown inside), `{expressions}` and `{/* comments */}`. In Live edit each such
+  Markdown inside), `{expressions}` and `{/* comments */}`. In the editor each such
   construct is folded into one compact "MDX component" / "MDX import" block (a
   component is at most 22rem tall and fades out below that): a component is drawn
   as a box with its name, its attributes and its Markdown body (tables, lists and
   code inside included), imports as code. A click opens the block as plain text to
-  edit; arrow keys step over it like over an HTML block; Source mode folds
-  nothing. Reading hides the `import`/`export` lines and `{/* … */}` comment lines
+  edit; arrow keys step over it like over an HTML block. The reader hides the `import`/`export` lines and `{/* … */}` comment lines
   and draws components as the same boxes (a long expression attribute is shown as
   `{…}`). A line starting with a capitalised tag (or `<>`) is a component up to its
   matching closing tag; a tag with text after it on the same line, JSX inside a
@@ -529,7 +525,7 @@ Data tables, forms, file uploads and templates need a connection.
   a new `.md` page starts with `# Title`. Renaming, moving and copying keep the
   suffix, and `intro.md` and `intro.mdx` count as one name. Checked on the docs of
   Cloudflare's Nimbus demo site (17 pages): `git status` is clean after connecting,
-  and editing one paragraph in Live edit commits that paragraph and nothing else.
+  and editing one paragraph in the editor commits that paragraph and nothing else.
 - **A light footprint in a product repository.** When a space is bound to a
   folder of a repository (a root path such as `docs/`), Folio does not write an
   `id` into the files — not on the first scan, not when a page is created or
@@ -940,8 +936,7 @@ it exactly as they read a space with `instance` visibility.
   matter block; every other byte of the file stays. `id` cannot be changed, and a
   Folio key holding a value Folio would not write itself (`status: deprecated`)
   is shown as a foreign value and never overwritten (except `status` in a vault, see
-  below). **Reading mode is read-only:** properties are shown there, and added,
-  edited or removed in Live and Source.
+  below). Viewers can read properties. Editors can add, change or remove them under the page title.
 - **Properties update live.** When someone else changes a page's properties — in
   the panel, in a base cell, through MCP, by renaming a tag or with a Git sync —
   everyone who has the page open and may read it sees the change without a reload,

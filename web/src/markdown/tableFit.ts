@@ -6,23 +6,6 @@
  * same reasoning (and same safety-from-React-reconciliation) as
  * collapsible.ts.
  *
- * Two functions, but ALWAYS called together, in this order, from ONE effect
- * in index.tsx — never measureWideTables alone on one dependency change and
- * applyTableFitState alone on another. See index.tsx's own comment on that
- * effect for the full story: react-dom compares dangerouslySetInnerHTML's
- * `{ __html }` wrapper by object reference, not by the string inside it, so
- * an unstable reference there (verified directly against this project's
- * React/react-dom build with a MutationObserver — an easy mistake to
- * reintroduce, not a permanent guarantee) would silently reset every
- * wrapper's `--wide`/`--fit` classes back to their pristine baked state on
- * ANY re-render, including one a click on THIS toggle causes. A
- * measure-only-on-fresh-render effect would have no way to notice that and
- * the click would appear to do nothing. Measuring fresh on every call here
- * costs nothing perceptible and is correct either way: whatever would
- * invalidate a stale measurement also reverts the table to auto layout, so
- * "measuring while already fixed" never happens as long as measure always
- * runs immediately before apply, in the same pass.
- *
  *  - measureWideTables: reads each wrapper's NATURAL (auto-layout)
  *    scrollWidth/clientWidth and records the verdict as the
  *    `folio-table-wrap--wide` class.
@@ -41,21 +24,21 @@ import { TABLE_MAX_HEIGHT_VH } from './tablePin';
 
 const SCROLL_KEY_PREFIX = 'folio:tableScroll:';
 
-/** Marks each toggleable `.folio-table-wrap` inside `container` as wide
- * (would overflow in its natural, auto table-layout) or not. Skips a wrap
- * with no `[data-table-toggle]` button entirely (a `folio-table-sized`
- * table — tables.ts never gives one a toggle, see its own doc comment) —
- * `--wide` would be meaningless there: nothing reads it without a button to
- * show or hide. Callers must always follow this with applyTableFitState, in
- * the same synchronous pass — see this file's own doc comment for why
- * measuring on its own, cached across renders, is not safe here. */
+function ownTables<T extends HTMLElement>(container: HTMLElement, selector: string): T[] {
+  const matches = Array.from(container.querySelectorAll<T>(selector));
+  if (!container.matches('.folio-md-segment')) return matches;
+  return matches.filter(el => el.closest('.folio-md-segment') === container);
+}
+
 export function measureWideTables(container: HTMLElement): void {
-  for (const button of Array.from(container.querySelectorAll<HTMLElement>('[data-table-toggle]'))) {
-    const wrap = button.closest<HTMLElement>('.folio-table-wrap');
-    if (!wrap) continue;
-    const wide = wrap.scrollWidth > wrap.clientWidth;
-    wrap.classList.toggle('folio-table-wrap--wide', wide);
-  }
+  const wraps = ownTables<HTMLElement>(container, '[data-table-toggle]')
+    .map(button => button.closest<HTMLElement>('.folio-table-wrap'))
+    .filter((wrap): wrap is HTMLElement => wrap !== null);
+  const fitted = wraps.filter(wrap => wrap.classList.contains('folio-table-wrap--fit'));
+  for (const wrap of fitted) wrap.classList.remove('folio-table-wrap--fit');
+  const wide = wraps.map(wrap => wrap.scrollWidth > wrap.clientWidth);
+  for (const wrap of fitted) wrap.classList.add('folio-table-wrap--fit');
+  wraps.forEach((wrap, i) => wrap.classList.toggle('folio-table-wrap--wide', wide[i]));
 }
 
 /** Labels for the toggle button's accessible name, describing the ACTION a
@@ -81,7 +64,7 @@ export function applyTableFitState(
   scrollOverrides: ReadonlySet<number>,
   labels: TableToggleLabels,
 ): void {
-  for (const button of Array.from(container.querySelectorAll<HTMLButtonElement>('[data-table-toggle]'))) {
+  for (const button of ownTables<HTMLButtonElement>(container, '[data-table-toggle]')) {
     const wrap = button.closest<HTMLElement>('.folio-table-wrap');
     if (!wrap) continue;
     const index = Number(button.dataset.tableToggle);
@@ -135,7 +118,7 @@ export function applyTablePinState(
   labels: TablePinLabels,
 ): void {
   const cap = (window.innerHeight * TABLE_MAX_HEIGHT_VH) / 100;
-  for (const wrap of Array.from(container.querySelectorAll<HTMLElement>('.folio-table-wrap'))) {
+  for (const wrap of ownTables<HTMLElement>(container, '.folio-table-wrap')) {
     const table = wrap.querySelector<HTMLElement>(':scope > table');
     const index = Number(wrap.querySelector<HTMLElement>('[data-table-toggle]')?.dataset.tableToggle);
     if (!table || !Number.isInteger(index)) continue;

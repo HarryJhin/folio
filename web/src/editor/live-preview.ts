@@ -6,6 +6,10 @@
  * mermaid/image blocks live in a StateField while the cheap, viewport-bound
  * inline decorations live in a ViewPlugin.
  */
+import type { WikilinkContext } from '../markdown/wikilinks';
+import { clipboardWritable } from '../markdown/codeBlocks';
+import { CodeCopyWidget } from './code-copy-widget';
+import { documentLinkDecoration, documentLinkEvents } from './document-links';
 import { syntaxTree } from '@codemirror/language';
 import { Facet, StateField, type EditorState, type Extension, type Range } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate, type WidgetType } from '@codemirror/view';
@@ -25,6 +29,7 @@ import { HtmlBlockWidget } from './html-widget';
 import { MdxBlockWidget } from './mdx-widget';
 import { isMdxPagePath } from '@shared/mdxMarkdown';
 import { linkEditingGuard } from './link-guard';
+import { MarkdownWidget, type MountMarkdown } from './markdown-widget';
 import { PagetreeWidget } from './pagetree-widget';
 import { BaseFenceWidget } from './base-widget';
 import { MermaidWidget } from './mermaid-widgets';
@@ -44,6 +49,10 @@ export interface PageContext {
    * Asset URLs need it appended or /files answers 401 — see resolveAssetSrc.
    */
   shareToken?: string;
+  mountMarkdown?: MountMarkdown;
+  navigate?: (url: string) => void;
+  wikilinks?: WikilinkContext;
+  offerWikilink?: (name: string) => void;
   /** Attachments the index resolved by name (see resolveAssetSrc); absent until the page's links arrive. */
   attachment?: (src: string) => string | undefined;
 }
@@ -68,6 +77,8 @@ const hidden = Decoration.replace({});
 
 function inlineDecoration(spec: InlineSpec, lang: string): Range<Decoration> | null {
   switch (spec.kind) {
+    case 'code-copy':
+      return clipboardWritable() ? Decoration.widget({ widget: new CodeCopyWidget(lang), side: 1 }).range(spec.pos) : null;
     case 'hide':
       return hidden.range(spec.from, spec.to);
     case 'mark':
@@ -98,6 +109,10 @@ function block(widget: WidgetType): Decoration {
 
 function blockDecoration(spec: BlockSpec, ctx: PageContext, lang: string): Range<Decoration> {
   switch (spec.kind) {
+    case 'rendered-markdown': {
+      const widget = new MarkdownWidget(spec.source, spec.inline, ctx.mountMarkdown!);
+      return (spec.inline ? Decoration.replace({ widget }) : block(widget)).range(spec.from, spec.to);
+    }
     case 'mermaid':
       return block(new MermaidWidget(spec.code)).range(spec.from, spec.to);
     case 'table':
@@ -153,6 +168,7 @@ function buildBlockDecorations(state: EditorState): DecorationSet {
     ranges: [{ from: 0, to: state.doc.length }],
     live: true,
     mdx: isMdxState(state),
+    renderMarkdownWidgets: Boolean(ctx.mountMarkdown),
   });
   return Decoration.set(
     specs.map((spec) => blockDecoration(spec, ctx, currentLanguage())),
@@ -202,7 +218,10 @@ function buildInlineDecorations(view: EditorView): InlineDecorations {
   const ranges: Range<Decoration>[] = [];
   const atomicRanges: Range<Decoration>[] = [];
   for (const spec of specs) {
-    const deco = inlineDecoration(spec, lang);
+    const link = spec.kind === 'mark' && ['cm-md-link', 'cm-md-wikilink', 'cm-md-tag'].includes(spec.cls) && state.facet(liveModeFacet)
+      ? documentLinkDecoration(view, spec.from, spec.to, spec.cls)
+      : null;
+    const deco = link ?? inlineDecoration(spec, lang);
     if (!deco) continue;
     ranges.push(deco);
     // 'bullet' is the list marker's glyph: same story, the caret must not rest
@@ -248,6 +267,7 @@ const inlineDecorations = ViewPlugin.fromClass(
 
 /** Extensions that render the live preview; `liveModeFacet` switches folding on and off. */
 export const livePreview: Extension = [
+  documentLinkEvents,
   blockAnchorField,
   emptyPageHint,
   blockWidgets,

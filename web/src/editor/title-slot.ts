@@ -1,9 +1,9 @@
 /**
  * The slot under the page title (the page's properties, Notion-like — owner, 07.11.2026).
  *
- * The title is the document's own first line (`# Title`), so "under the title" is inside the text in every mode:
+ * The title is the document's own first line (`# Title`), so "under the title" is inside the document:
  *
- * - Live / Source: a block widget right after line 1 when that line is an H1, else at the very top. Its DOM is ONE
+ * - Editing: a block widget right after line 1 when that line is an H1, else at the very top. Its DOM is ONE
  *   host element owned by PageEditor (React portals the properties into it), so CodeMirror dropping and re-creating
  *   the widget — scrolled out of the viewport, the decoration rebuilt — moves the same node and never remounts what
  *   is inside it. The widget ignores its events (the fields inside are not the editor's) and asks for a re-measure
@@ -16,13 +16,13 @@ import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemir
 
 const H1 = /^#[ \t]/;
 
-class TitleSlotWidget extends WidgetType {
+class PageSlotWidget extends WidgetType {
   constructor(readonly host: HTMLElement) {
     super();
   }
 
   eq(other: WidgetType): boolean {
-    return other instanceof TitleSlotWidget && other.host === this.host;
+    return other instanceof PageSlotWidget && other.host === this.host;
   }
 
   toDOM(view: EditorView): HTMLElement {
@@ -61,7 +61,10 @@ function watchHeight(host: HTMLElement, view: EditorView) {
   observed.set(host, entry);
 }
 
-function build(state: EditorState, widget: TitleSlotWidget): DecorationSet {
+function build(state: EditorState, widget: PageSlotWidget, position: 'under-title' | 'footer'): DecorationSet {
+  if (position === 'footer') {
+    return Decoration.set([Decoration.widget({ widget, block: true, side: 2 }).range(state.doc.length)]);
+  }
   const first = state.doc.line(1);
   const deco = H1.test(first.text)
     ? Decoration.widget({ widget, block: true, side: 1 }).range(first.to)
@@ -69,14 +72,13 @@ function build(state: EditorState, widget: TitleSlotWidget): DecorationSet {
   return Decoration.set([deco]);
 }
 
-/** The block under the H1 (or at the top), drawing `host`. */
-export function titleSlot(host: HTMLElement): Extension {
-  const widget = new TitleSlotWidget(host);
+export function pageSlot(host: HTMLElement, position: 'under-title' | 'footer'): Extension {
+  const widget = new PageSlotWidget(host);
   return StateField.define<DecorationSet>({
-    create: (state) => build(state, widget),
+    create: (state) => build(state, widget, position),
     // Rebuilt rather than mapped: a mapped block at the end of line 1 would follow text typed at that point (Enter
     // at the end of the title) onto line 2. The widget is the same, so CodeMirror keeps the DOM.
-    update: (deco, tr) => (tr.docChanged ? build(tr.state, widget) : deco),
+    update: (deco, tr) => (tr.docChanged ? build(tr.state, widget, position) : deco),
     provide: (field) => EditorView.decorations.from(field),
   });
 }

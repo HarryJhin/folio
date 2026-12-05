@@ -104,23 +104,8 @@ export function PageContent({ id, embedded = false }: PageContentProps) {
   // (403/404), the page itself is exactly what is missing — and the 403
   // screen (NoAccess) needs the space to decide whether to offer access.
   const { space: routeSpace } = useParams<{ space: string }>();
-  // The welcome wizard opens the first document ready to type in. It says so
-  // through router state, never the URL: every link to a page — pasted,
-  // bookmarked, reloaded — still opens for reading.
-  //
-  // "Reloaded" takes care: router state is kept in the browser's history
-  // entry and comes back after F5, so the request is taken ONCE — remembered
-  // for this page while it stays on screen, and wiped from the history entry.
   const route = useLocation();
   const navigate = useNavigate();
-  const requested = (route.state as { startEditing?: boolean } | null)?.startEditing === true;
-  const editRequest = useRef<string | null>(null);
-  if (requested) editRequest.current = id;
-  else if (editRequest.current !== id) editRequest.current = null;
-  const startEditing = editRequest.current === id;
-  useEffect(() => {
-    if (requested) navigate(route.pathname + route.search + route.hash, { replace: true, state: null });
-  }, [requested, navigate, route.pathname, route.search, route.hash]);
   const errorText = useApiErrorText();
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['page', id],
@@ -162,21 +147,17 @@ export function PageContent({ id, embedded = false }: PageContentProps) {
     if (was && connectivity !== 'offline' && !data) void refetch();
   }, [connectivity, data, refetch]);
   const spaceRole = useSpaceRole(data?.space);
-  // The space role is not the whole answer: page access (restricted pages,
-  // per-person grants) can make a space editor a viewer of THIS page, and the
-  // collab socket then drops their edits (server/collab.ts makeReadOnly). An
-  // editor that accepted typing the server throws away is how text gets lost,
-  // so the page's own role — the same session.effectivePageRole the socket
-  // uses — caps it once known. Until then (or offline) the space role stands.
-  const pageRoleQuery = useQuery({
-    queryKey: ['my-page-role', id],
+  const roleQuery = useQuery({
+    queryKey: ['page-alive', id],
     queryFn: () => api.getMyPageRole(id),
-    enabled: Boolean(data) && !isLocalPage && canEditContent(spaceRole),
-    staleTime: 30_000,
+    enabled: Boolean(data) && !isLocalPage && (!embedded || data?.kind === 'doc' || canEditContent(spaceRole)),
+    refetchInterval: !embedded || data?.kind === 'doc' ? PAGE_ALIVE_POLL_MS : false,
+    refetchOnWindowFocus: true,
+    retry: false,
   });
-  const pageRole = pageRoleQuery.data ? pageRoleQuery.data.role : undefined;
+  const pageRole = roleQuery.data?.role;
   const role = pageRole === undefined || canEditContent(pageRole ?? undefined) ? spaceRole : (pageRole ?? undefined);
-  const editable = canEditContent(role);
+  const editable = data?.kind === 'doc' && !isLocalPage ? canEditContent(pageRole ?? undefined) : canEditContent(role);
   // The icon and the cover are written through the REST API — not available
   // to a page the server does not have yet (offline mode).
   const chromeEditable = editable && !isLocalPage;
@@ -229,28 +210,16 @@ export function PageContent({ id, embedded = false }: PageContentProps) {
   }, [openedId, openedKind]);
   useRecordRecentVisit(data && !embedded ? { space: data.space, id: data.id, title: data.title, icon: data.icon } : undefined);
 
-  // A page that is open when its id disappears (the instance was reset, the page was deleted from another tab):
-  // the collab socket just fails to reconnect and the editor would sit there, so ask the server now and then
-  // whether the page is still there. A 404 re-reads the page, which turns into the "moved or removed" screen.
-  // Only a definitive 404 counts; a dropped connection or a 5xx leaves the open page alone.
-  const aliveQuery = useQuery({
-    queryKey: ['page-alive', id],
-    queryFn: () => api.getMyPageRole(id),
-    enabled: Boolean(data) && !isLocalPage && !embedded,
-    refetchInterval: PAGE_ALIVE_POLL_MS,
-    refetchOnWindowFocus: true,
-    retry: false,
-  });
   const account = queryClient.getQueryData<AuthState>(['auth', 'state'])?.user?.id;
   useEffect(() => {
     if (!account || isLocalPage) return;
-    if (aliveQuery.data?.role === null) {
+    if (roleQuery.data?.role === null) {
       void removeOfflineDocument(account, id).catch(() => {});
     } else {
-      void forgetDeniedDocument(account, id, aliveQuery.error ?? error).catch(() => {});
+      void forgetDeniedDocument(account, id, roleQuery.error ?? error).catch(() => {});
     }
-  }, [account, id, isLocalPage, aliveQuery.data?.role, aliveQuery.error, error]);
-  const vanished = aliveQuery.error instanceof ApiError && aliveQuery.error.status === 404;
+  }, [account, id, isLocalPage, roleQuery.data?.role, roleQuery.error, error]);
+  const vanished = roleQuery.error instanceof ApiError && roleQuery.error.status === 404;
   useEffect(() => {
     if (vanished) void queryClient.invalidateQueries({ queryKey: ['page', id] });
   }, [vanished, id, queryClient]);
@@ -303,6 +272,11 @@ export function PageContent({ id, embedded = false }: PageContentProps) {
         {t('routes.page.loadFailed')}{error ? `: ${errorText(error)}` : ''}.
       </div>
     );
+  }
+
+  const accessDenied = pageRole === null || (roleQuery.error instanceof ApiError && roleQuery.error.status === 403);
+  if (!isLocalPage && data.kind === 'doc' && accessDenied) {
+    return embedded ? <EmbeddedNotice kind="noAccess" /> : <NoAccess space={data.space} page pageId={id} />;
   }
 
   if (data.kind === 'table') {
@@ -467,6 +441,7 @@ export function PageContent({ id, embedded = false }: PageContentProps) {
           )}
           <div className="ph-mask min-h-0 flex-1">
             <PageEditor
+              key={data.id}
               pageId={data.id}
               space={data.space}
               pagePath={data.path}
@@ -475,17 +450,12 @@ export function PageContent({ id, embedded = false }: PageContentProps) {
               collabUrl={collabUrl}
               readOnly={!editable}
               comments={!embedded}
-              defaultMode={startEditing ? 'live' : 'reading'}
-              // Under the title (owner, 07.11.2026), not in the chrome row. Reading is reading (owner, 15.10.2026): in
-              // reading mode the properties are shown, never added, edited or removed — even by an editor; Live and
-              // Source edit them. An editor's "+ Property" in reading switches to Live edit first.
               underTitle={
                 isLocalPage
                   ? undefined
-                  : ({ mode, startEditing, reviewedMarkdown }) => (
+                  : ({ reviewedMarkdown }) => (
                       <>
-                        {/* Under the title, not in the chrome row: the chrome row is hidden in reading mode, and the reader is who this is for. */}
-                        {editable && data.publishIssue && mode !== 'reading' && (
+                        {editable && data.publishIssue && (
                           <p role="status" className="mb-2 text-sm text-amber-800 dark:text-amber-300">
                             {t(`publicSite.publishIssue.${data.publishIssue}`)}
                           </p>
@@ -499,9 +469,8 @@ export function PageContent({ id, embedded = false }: PageContentProps) {
                           reviewedMarkdown={reviewedMarkdown}
                           pageId={data.id}
                           space={data.space}
-                          canEdit={editable && mode !== 'reading'}
+                          canEdit={editable}
                           canManageTypes={canManageMembers(spaceRole)}
-                          onStartEditing={editable && mode === 'reading' ? startEditing : undefined}
                         />
                       </>
                     )

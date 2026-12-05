@@ -13,6 +13,7 @@ import { EditorView, hoverTooltip, type Tooltip } from '@codemirror/view';
 import type { PageDoc, PageMeta } from '@shared/contracts';
 import { Markdown } from '../markdown';
 import { t } from './i18n';
+import { indirectLink } from './reference-links';
 import { pageContextFacet } from './live-preview';
 import { dirname, normalizeRelative } from './paths';
 import { mountReact, unmountReact } from './react-host';
@@ -157,6 +158,7 @@ function preview(space: string, path: string): Promise<LinkPreview | null> {
 
 interface LinkAtPos {
   url: string;
+  definition?: string;
   from: number;
   to: number;
 }
@@ -165,14 +167,17 @@ interface LinkAtPos {
  * The markdown Link node covering `pos`, with its URL. Both sides are tried
  * because a caret sitting exactly on a link boundary resolves outwards.
  */
-function linkAt(view: EditorView, pos: number): LinkAtPos | null {
+export function linkAt(view: EditorView, pos: number): LinkAtPos | null {
   const tree = syntaxTree(view.state);
   for (const side of [1, -1] as const) {
     for (let node = tree.resolveInner(pos, side); node; node = node.parent!) {
+      if (node.name === 'URL' && node.parent?.name !== 'Link' && node.parent?.name !== 'Image') {
+        return { url: view.state.sliceDoc(node.from, node.to), from: node.from, to: node.to };
+      }
       if (node.name === 'Link') {
         const url = node.getChild('URL');
-        if (!url) return null;
-        return { url: view.state.sliceDoc(url.from, url.to), from: node.from, to: node.to };
+        if (url) return { url: view.state.sliceDoc(url.from, url.to), from: node.from, to: node.to };
+        return indirectLink(view.state.doc, tree, node) ?? null;
       }
       if (!node.parent) break;
     }
@@ -246,8 +251,8 @@ export function linkPreview(): Extension {
         if (!hoverPreviewsSupported()) return null;
         const link = linkAt(view, pos);
         if (!link) return null;
-        const { space, pagePath } = view.state.facet(pageContextFacet);
-        if (!space) return null;
+        const { space, pagePath, shareToken } = view.state.facet(pageContextFacet);
+        if (!space || shareToken) return null;
         const target = linkTargetPath(link.url, pagePath);
         if (!target) return null;
         // Anchored to the link itself, so the card follows the link and not the

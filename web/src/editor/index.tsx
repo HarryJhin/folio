@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { useLocation, useNavigate, useParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { Compartment, EditorState } from '@codemirror/state';
@@ -12,7 +13,11 @@ import { usePageComments } from '../app/comments/usePageCommentsUi';
 import { useConnectivity } from '../app/offline/connectivity';
 import { usePagePresence, usePublishPagePresence } from '../app/presence';
 import { Markdown } from '../markdown';
-import { attachmentLookupFromLinks, cachedPageLinks, fetchPageLinks } from '../markdown/wikilinks';
+import { Backlinks } from '../markdown/Backlinks';
+import { WikilinkOffer } from '../markdown/WikilinkOffer';
+import { showToast } from './toast';
+import { useMarkdownPortals } from './markdown-widget';
+import { cachedPageLinks, fetchPageLinks, WIKILINKS_PENDING, WIKILINKS_UNAVAILABLE, wikilinkContextFromLinks, type WikilinkContext } from '../markdown/wikilinks';
 import {
   useCollabSession,
   useConnectionStatus,
@@ -42,15 +47,14 @@ import {
   toolbarHotkeyLabel,
   toolbarPinnedNow,
 } from './pin-toolbar';
-import { openMenu, type MenuHandle } from './popup-menu';
 import { copyMarkdown } from './copy-markdown';
 import { markdownPasteChooser } from './paste-chooser';
 import { childPageDir } from './paths';
-import { clearMountedEditorView, setMountedEditorView } from './scroll-to-heading';
+import { clearMountedEditorView, scrollToDocumentFragment, setMountedEditorView } from './scroll-to-heading';
 import { assetUploads } from './uploads';
 import { attachRemotePresenceExpiry } from './remote-presence';
-import { ensureProtectedPageTitle, protectPageTitle, selectTitleOnDoubleClick } from './protected-title';
-import { keepTitleSlot, titleSlot } from './title-slot';
+import { protectPageTitle, selectTitleOnDoubleClick } from './protected-title';
+import { keepTitleSlot, pageSlot } from './title-slot';
 import './editor.css';
 import '../markdown/status.css';
 import { clearLiveDocText, publishLiveDocText } from '../app/liveDocText';
@@ -105,56 +109,23 @@ export interface PageEditorProps {
    * live, plus a 401 in the console.
    */
   shareToken?: string;
-  readOnly?: boolean;
+  readOnly: boolean;
   /**
    * Offer inline comments (app/comments): the button in the chrome row, the side
    * panel, the highlights. Off by default — only a doc page of the app turns it
    * on; a share link or a compare column does not.
    */
   comments?: boolean;
-  /**
-   * Starting mode for the very first visit, before a choice is stored.
-   *
-   * Round 21 made that 'reading': a page is read far more often than it is
-   * written, and landing in an editor made every visit look like an edit
-   * session. Since 17.09 it applies to EVERY page open, not just the first
-   * visit: the mode a reader picks is no longer remembered across pages (see
-   * the reset effect below), so a shared link always lands in reading.
-   */
-  defaultMode?: EditorMode;
-  /**
-   * Optional left-aligned content for the chrome row (page icon / add-cover
-   * controls when the page has no cover — see PageContent.tsx). Keeps the
-   * meta strip and the mode toggle on one compact line.
-   */
   chromeStart?: ReactNode;
-  /**
-   * Rendered right under the page title — the H1 the body opens with — in every mode (the page's properties;
-   * owner, 07.11.2026: out of the chrome row, Notion-like). In live / source it is a block in the text (title-slot.ts),
-   * in reading it follows the rendered H1. A function gets the current mode (the properties are read-only in
-   * reading) and, for someone who may edit, a way to switch to Live edit.
-   */
   underTitle?: ReactNode | ((context: UnderTitleContext) => ReactNode);
 }
 
 export interface UnderTitleContext {
-  mode: EditorMode;
   reviewedMarkdown: () => string | undefined;
-  /** Switches to Live edit; absent when the page is read-only for this person. */
-  startEditing?: () => void;
 }
 
 /** A moment, so that the outline is not rebuilt on every letter but does not lag noticeably either. */
 const OUTLINE_SYNC_DEBOUNCE_MS = 400;
-
-export type EditorMode = 'source' | 'live' | 'reading';
-
-/**
- * Toggle order, round 22: reading first, then the two editing surfaces in
- * order of how much markup they show.
- */
-const MODES: readonly EditorMode[] = ['reading', 'live', 'source'];
-
 
 /**
  * The page editor: a CodeMirror 6 view over a Yjs `Y.Text` named "content".
@@ -172,28 +143,26 @@ export function PageEditor({
   shareToken,
   readOnly,
   comments: commentsOffered = false,
-  defaultMode = 'reading',
   chromeStart,
   underTitle,
   lightFootprint = false,
 }: PageEditorProps) {
   const { t } = useTranslation(NS);
-  const [chosenMode, setChosenMode] = useState<EditorMode>(defaultMode);
-  const mode: EditorMode = readOnly ? 'reading' : chosenMode;
-  // Every page opens in reading mode — even when the author sat in the editor
-  // on the previous one (the owner, 17.09: "when a link is copy-pasted, even
-  // one to editing, it must be Reading"). The choice of mode now lives exactly
-  // as long as the work on THIS page lasts, and is no longer carried over to
-  // the next one through localStorage.
-  useEffect(() => {
-    setChosenMode(defaultMode);
-  }, [pageId, defaultMode]);
   const rootRef = useRef<HTMLDivElement>(null);
-  const viewportRef = useRef<ViewportSnapshot | null>(null);
 
   // `space` is only what an edit made while the socket is down is filed under
   // in the unsynced-pages list (offline mode) — it never rebuilds the session.
   const session = useCollabSession(pageId, collabUrl, collabParams, space);
+  const previousReadOnly = useRef(readOnly);
+  useEffect(() => {
+    const gainedEditAccess = previousReadOnly.current && !readOnly;
+    previousReadOnly.current = readOnly;
+    const provider = session?.provider;
+    if (gainedEditAccess && provider && (provider.wsconnected || provider.wsconnecting)) {
+      provider.disconnect();
+      provider.connect();
+    }
+  }, [session, readOnly]);
   const status = useConnectionStatus(session);
   const synced = useSynced(session);
   const peers = usePeerCount(session);
@@ -236,13 +205,13 @@ export function PageEditor({
     session.ytext.observe(onEdit);
     return () => session.ytext.unobserve(onEdit);
   }, [session, pageId, space, readOnly]);
-  const markdown = useDocumentText(session, mode === 'reading');
+  const markdown = useDocumentText(session, readOnly);
   const comments = usePageComments({
     enabled: commentsOffered && !shareToken,
     pageId,
     session,
     synced,
-    reading: mode === 'reading',
+    reading: readOnly,
     markdown,
     rootRef,
   });
@@ -274,28 +243,6 @@ export function PageEditor({
   // there is nothing for an anonymous editor to load.
   const { favorites } = useEmojiFavorites(undefined, { enabled: !shareToken });
 
-  const selectMode = (next: EditorMode) => {
-    viewportRef.current = captureViewport(rootRef.current);
-    setChosenMode(next);
-  };
-
-  useLayoutEffect(() => {
-    const snapshot = viewportRef.current;
-    viewportRef.current = null;
-    if (!snapshot) return;
-    const restore = () => restoreViewport(snapshot);
-    restore();
-    let second = 0;
-    const first = requestAnimationFrame(() => {
-      restore();
-      second = requestAnimationFrame(restore);
-    });
-    return () => {
-      cancelAnimationFrame(first);
-      if (second) cancelAnimationFrame(second);
-    };
-  }, [mode]);
-
   // Two hosts for what goes under the title: one the reading page places after its H1, one CodeMirror draws as a
   // block (title-slot.ts). Kept apart so a CodeMirror view being torn down never pulls the reading one out of the page.
   const readingSlot = useMemo(() => makeTitleSlotHost(), []);
@@ -304,15 +251,14 @@ export function PageEditor({
   const hasUnderTitle = underTitle != null;
   useLayoutEffect(() => {
     const prose = proseRef.current;
-    if (!hasUnderTitle || mode !== 'reading' || !prose) return;
+    if (!hasUnderTitle || !readOnly || !prose) return;
     return keepTitleSlot(prose, readingSlot);
-  }, [hasUnderTitle, mode, readingSlot]);
+  }, [hasUnderTitle, readOnly, readingSlot]);
   const underTitleNode =
     typeof underTitle === 'function'
       ? underTitle({
-          mode, startEditing: readOnly ? undefined : () => selectMode('live'),
           reviewedMarkdown: () => {
-            if (mode === 'reading') return markdown;
+            if (readOnly) return markdown;
             const content = rootRef.current?.querySelector<HTMLElement>('.cm-content');
             return content ? EditorView.findFromDOM(content)?.state.doc.toString() : undefined;
           },
@@ -320,50 +266,30 @@ export function PageEditor({
       : underTitle;
 
   const editor = (
-    <div className="folio-editor" data-mode={mode} ref={rootRef}>
+    <div className="folio-editor" data-mode={readOnly ? 'reading' : 'live'} ref={rootRef}>
       <div className="folio-editor__chrome">
-        {/* Round 22: the chrome-start slot is the page icon and the "add a
-            cover" button — authoring controls. Reading mode drops them
-            entirely rather than showing them disabled: there is nothing to
-            author there, and with the default mode now 'reading' this is the
-            row most visits see. */}
-        {mode !== 'reading' && chromeStart != null && (
+        {!readOnly && chromeStart != null && (
           <div className="folio-editor__chrome-start">{chromeStart}</div>
         )}
         {comments.button}
         <ConnectionBadge status={status} peers={peers} />
-        {readOnly ? (
-          <>
-            <span className="folio-editor__readonly">{t('readonly')}</span>
-            <PanelVisibilityToggle />
-          </>
-        ) : (
-          <>
-            {/* Round 27: only where there is a panel to show. Reading mode
-                mounts no CodeMirror view at all, so a toggle for the command
-                strip there would point at nothing — and the row's tightest
-                layout (a phone) gets the width back instead. */}
-            {mode !== 'reading' && <PanelToggle />}
-            <ModeToggle mode={mode} onSelect={selectMode} />
-            <PanelVisibilityToggle />
-          </>
-        )}
+        {readOnly ? <span className="folio-editor__readonly">{t('readonly')}</span> : <PanelToggle />}
+        <PanelVisibilityToggle />
       </div>
 
-      {underTitleNode != null && createPortal(underTitleNode, mode === 'reading' ? readingSlot : editingSlot)}
+      {underTitleNode != null && createPortal(underTitleNode, readOnly ? readingSlot : editingSlot)}
 
-      {mode === 'reading' ? (
+      {readOnly ? (
         <div className="folio-editor__reading">
           <div className="folio-editor__prose" ref={proseRef}>
             {synced || markdown ? (
               <Markdown
+                live
                 markdown={markdown}
                 space={space}
                 pagePath={pagePath}
                 pageId={pageId}
                 shareToken={shareToken}
-                canCreate={!readOnly && !shareToken}
-                onCreatePage={({ parentPath, title, fileStem }) => api.createPage({ space, parentPath, title, kind: 'doc', fileStem })}
               />
             ) : (
               <p className="folio-editor__hint">{t(unavailableOffline ? 'unavailableOffline' : 'loadingPage')}</p>
@@ -375,11 +301,11 @@ export function PageEditor({
         // «the page is empty», and what is typed there would land on top of
         // the real text when the connection returns.
         <p className="folio-editor__hint">{t('unavailableOffline')}</p>
-      ) : session ? (
+      ) : session && (synced || session.ytext.length > 0) ? (
         <CodeMirrorHost
           key={pageId}
           session={session}
-          live={mode === 'live'}
+          synced={synced}
           space={space}
           pagePath={pagePath}
           pageId={pageId}
@@ -421,167 +347,6 @@ function makeTitleSlotHost(): HTMLElement {
 }
 
 /**
- * The phone breakpoint, kept in step with editor.css's `@media (max-width:
- * 767.98px)`. Below it the three-way mode switch collapses to one button — at
- * 375px the segmented control alone is wider than the chrome row, and it was
- * pushing the connection badge and the «add a cover» button off the line.
- */
-const COMPACT_QUERY = '(max-width: 767.98px)';
-
-function matchesCompact(): boolean {
-  // No matchMedia (jsdom, SSR) means desktop: the segmented control is the
-  // richer control, and it is the one every non-phone visit should get.
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
-  return window.matchMedia(COMPACT_QUERY).matches;
-}
-
-/** Live, so rotating a phone swaps the control without a reload. */
-function useCompactChrome(): boolean {
-  const [compact, setCompact] = useState(matchesCompact);
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const query = window.matchMedia(COMPACT_QUERY);
-    const sync = () => setCompact(query.matches);
-    sync();
-    query.addEventListener('change', sync);
-    return () => query.removeEventListener('change', sync);
-  }, []);
-  return compact;
-}
-
-function ModeToggle({ mode, onSelect }: { mode: EditorMode; onSelect: (mode: EditorMode) => void }) {
-  const { t } = useTranslation(NS);
-  const compact = useCompactChrome();
-
-  if (compact) return <ModeMenu mode={mode} onSelect={onSelect} />;
-
-  return (
-    <div className="folio-editor__modes" role="group" aria-label={t('mode.aria')}>
-      {MODES.map((option) => (
-        <button
-          key={option}
-          type="button"
-          className="folio-editor__mode"
-          aria-pressed={mode === option}
-          title={t(`mode.${option}Title`)}
-          onClick={() => onSelect(option)}
-        >
-          {t(`mode.${option}`)}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-/**
- * The phone form of the switch: one button naming the current mode, opening the
- * three as a menu. The menu itself is the editor's existing plain-DOM dropdown
- * (popup-menu.ts) — it already renders into `<body>` as `position: fixed`, so a
- * chrome row that clips its own overflow cannot clip it, and it already carries
- * the `selected` marker this needs for the current mode.
- */
-function ModeMenu({ mode, onSelect }: { mode: EditorMode; onSelect: (mode: EditorMode) => void }) {
-  const { t } = useTranslation(NS);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<MenuHandle | null>(null);
-  const liveRef = useRef(true);
-  /** Set when the press that just dismissed the menu landed on this button. */
-  const dismissedRef = useRef(false);
-  const [open, setOpen] = useState(false);
-
-  useEffect(() => {
-    liveRef.current = true;
-    return () => {
-      liveRef.current = false;
-      menuRef.current?.close();
-    };
-  }, []);
-
-  /**
-   * Watches every press for one question: is this one landing on the button
-   * while the menu is open? Capture phase on `window`, so it runs before
-   * popup-menu's own document-level dismissal and can still see the menu as
-   * open — by the time the resulting `click` reaches `toggle`, the menu is
-   * already gone and nothing else could tell the two cases apart.
-   *
-   * Registered for the life of the component rather than per-menu so it also
-   * *clears* the flag: a press that never became a click (the pointer dragged
-   * off the button) must not swallow the next tap.
-   */
-  useEffect(() => {
-    const onPress = (event: MouseEvent) => {
-      dismissedRef.current =
-        menuRef.current !== null && buttonRef.current?.contains(event.target as Node) === true;
-    };
-    window.addEventListener('mousedown', onPress, true);
-    return () => window.removeEventListener('mousedown', onPress, true);
-  }, []);
-
-  const toggle = () => {
-    // The press that got here already dismissed the menu. Closed is where it
-    // should stay: without this it would blink shut and straight back open, and
-    // there would be no way to dismiss it from the button at all.
-    if (dismissedRef.current) {
-      dismissedRef.current = false;
-      return;
-    }
-    // Keyboard activation (Enter/Space) sends no mousedown, so the menu is
-    // still open here and this is what closes it.
-    if (menuRef.current) {
-      menuRef.current.close();
-      return;
-    }
-    const anchor = buttonRef.current;
-    if (!anchor) return;
-    const rect = anchor.getBoundingClientRect();
-
-    setOpen(true);
-    menuRef.current = openMenu({
-      x: rect.left,
-      y: rect.bottom + 4,
-      ariaLabel: t('mode.aria'),
-      items: MODES.map((option) => ({
-        label: t(`mode.${option}`),
-        selected: option === mode,
-        onSelect: () => onSelect(option),
-      })),
-      onClose: () => {
-        menuRef.current = null;
-        // Unmount closes the menu too; don't set state on the way out.
-        if (liveRef.current) setOpen(false);
-      },
-    });
-  };
-
-  return (
-    <button
-      ref={buttonRef}
-      type="button"
-      className="folio-editor__mode-menu"
-      aria-haspopup="menu"
-      aria-expanded={open}
-      aria-label={t('mode.pick', { mode: t(`mode.${mode}`) })}
-      title={t(`mode.${mode}Title`)}
-      onClick={toggle}
-    >
-      <span className="folio-editor__mode-current">{t(`mode.${mode}`)}</span>
-      <svg
-        className="folio-editor__mode-caret"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="m6 9 6 6 6-6" />
-      </svg>
-    </button>
-  );
-}
-
-/**
  * Whether the editor's command panel is currently shown.
  *
  * The value lives in pin-toolbar.ts — the panel is a CodeMirror field inside a
@@ -593,16 +358,6 @@ function useToolbarPinned(): boolean {
   return useSyncExternalStore(subscribeToolbarPinned, toolbarPinnedNow, () => true);
 }
 
-/**
- * Round 27: the command panel's show/hide control, as the owner asked for it —
- * "with a button next to the editing mode".
- *
- * It used to be a full-width chevron strip docked across the top of the editor,
- * which spent a band of the document on a single chevron. Same toggle, same
- * ⌥⇧P shortcut (pin-toolbar.ts owns both, and the shortcut still works from
- * inside the editor whether or not this button was ever clicked) — only the
- * shape changed.
- */
 function PanelToggle() {
   const { t } = useTranslation(NS);
   const shown = useToolbarPinned();
@@ -696,7 +451,7 @@ function ConnectionBadge({ status, peers }: { status: ConnectionStatus; peers: n
 
 interface HostProps {
   session: CollabSession;
-  live: boolean;
+  synced: boolean;
   space: string;
   pagePath: string;
   pageId: string;
@@ -712,16 +467,29 @@ interface HostProps {
   underTitle?: HTMLElement;
 }
 
-/**
- * Owns the CodeMirror view. The view is created once per collab session; mode
- * and page-context changes are applied by reconfiguring a compartment so the
- * caret and scroll position survive a source/live switch.
- */
-function CodeMirrorHost({ session, live, space, pagePath, pageId, title, canRepairTitle, guardTitle, shareToken, services, emojiFavourites, comments, underTitle }: HostProps) {
+function CodeMirrorHost({ session, synced, space, pagePath, pageId, title, canRepairTitle, guardTitle, shareToken, services, emojiFavourites, comments, underTitle }: HostProps) {
+  const footer = useMemo(() => {
+    if (shareToken) return null;
+    const host = document.createElement('div');
+    host.className = 'folio-editor__backlinks';
+    return host;
+  }, [shareToken]);
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { id: routeId, pageId: sharedPageId } = useParams();
+  const targetId = routeId ?? sharedPageId;
+  const hash = (targetId && targetId !== pageId) || /^\/compare\/?$/i.test(location.pathname) ? '' : location.hash;
+  const [missingName, setMissingName] = useState<string | null>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
-  const modeCompartment = useMemo(() => new Compartment(), []);
+  const { mountMarkdown, portals } = useMarkdownPortals(space, pagePath, pageId, shareToken);
+  const previewCompartment = useMemo(() => new Compartment(), []);
   const emojiCompartment = useMemo(() => new Compartment(), []);
+  const legacyTitle = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    legacyTitle.current = canRepairTitle ? title : undefined;
+  }, [canRepairTitle, title]);
+
 
   useEffect(() => {
     const parent = hostRef.current;
@@ -744,12 +512,12 @@ function CodeMirrorHost({ session, live, space, pagePath, pageId, title, canRepa
           linkPreview(),
           mentions(),
           todoHighlight(),
-          guardTitle ? protectPageTitle() : [],
+          guardTitle ? protectPageTitle(() => legacyTitle.current) : [],
           selectTitleOnDoubleClick(),
-          underTitle ? titleSlot(underTitle) : [],
+          underTitle ? pageSlot(underTitle, 'under-title') : [],
+          footer ? pageSlot(footer, 'footer') : [],
           editorServicesFacet.of(services),
-          // Reconfigured below whenever mode or page context changes.
-          modeCompartment.of(livePreviewConfig(false, { space: '', pagePath: '', pageId: '' })),
+          previewCompartment.of(livePreviewConfig(true, { space, pagePath, pageId, shareToken, mountMarkdown, navigate, wikilinks: WIKILINKS_PENDING, offerWikilink: setMissingName })),
           emojiCompartment.of(emojiFavouritesFacet.of(emojiFavourites)),
           commentHighlights,
           keymap.of(yUndoManagerKeymap),
@@ -764,8 +532,6 @@ function CodeMirrorHost({ session, live, space, pagePath, pageId, title, canRepa
     viewRef.current = view;
     setMountedEditorView(view);
     const detachRemotePresence = attachRemotePresenceExpiry(view.dom, session.provider.awareness);
-    // Take focus only when the user isn't typing somewhere else (e.g. the search box).
-    if (!document.activeElement || document.activeElement === document.body) view.focus();
 
     return () => {
       detachRemotePresence();
@@ -773,7 +539,7 @@ function CodeMirrorHost({ session, live, space, pagePath, pageId, title, canRepa
       clearMountedEditorView(view);
       view.destroy();
     };
-  }, [session, services, modeCompartment, emojiCompartment, guardTitle, underTitle]);
+  }, [session, services, previewCompartment, emojiCompartment, guardTitle, underTitle, footer]);
 
   // After the view effect above: a fresh view is given its comment ranges once it exists.
   useCommentsInView(viewRef, session, comments);
@@ -807,17 +573,6 @@ function CodeMirrorHost({ session, live, space, pagePath, pageId, title, canRepa
   }, [session, pageId, space, queryClient]);
 
   useEffect(() => {
-    if (!canRepairTitle || !title) return;
-    const current = session.ytext.toString();
-    const repaired = ensureProtectedPageTitle(current, title);
-    if (repaired === current) return;
-    session.doc.transact(() => {
-      session.ytext.delete(0, session.ytext.length);
-      session.ytext.insert(0, repaired);
-    }, 'folio-title-repair');
-  }, [session, title, canRepairTitle]);
-
-  useEffect(() => {
     viewRef.current?.dispatch({
       effects: emojiCompartment.reconfigure(emojiFavouritesFacet.of(emojiFavourites)),
     });
@@ -825,18 +580,21 @@ function CodeMirrorHost({ session, live, space, pagePath, pageId, title, canRepa
 
   // Images the index resolved by name (`![](x.png)` -> `Attachments/x.png`): the page's typed links, asked once per page
   // (a share link asks its own route, which answers with file links only).
-  const [attachment, setAttachment] = useState<((src: string) => string | undefined) | undefined>(undefined);
+  const [wikilinks, setWikilinks] = useState<WikilinkContext>(WIKILINKS_PENDING);
+  const attachment = wikilinks.status === 'ready' ? wikilinks.resolveAttachment : undefined;
   useEffect(() => {
-    setAttachment(undefined);
+    setWikilinks(WIKILINKS_PENDING);
     if (!pageId) return;
     let cancelled = false;
     const known = cachedPageLinks(pageId, undefined, shareToken);
-    if (known) setAttachment(() => attachmentLookupFromLinks(known));
+    if (known) setWikilinks(wikilinkContextFromLinks(known));
     fetchPageLinks(pageId, undefined, shareToken).then(
       (links) => {
-        if (!cancelled) setAttachment(() => attachmentLookupFromLinks(links));
+        if (!cancelled) setWikilinks(wikilinkContextFromLinks(links));
       },
-      () => undefined,
+      () => {
+        if (!cancelled && !known) setWikilinks(WIKILINKS_UNAVAILABLE);
+      },
     );
     return () => {
       cancelled = true;
@@ -845,96 +603,32 @@ function CodeMirrorHost({ session, live, space, pagePath, pageId, title, canRepa
 
   useEffect(() => {
     viewRef.current?.dispatch({
-      effects: modeCompartment.reconfigure(livePreviewConfig(live, { space, pagePath, pageId, shareToken, attachment })),
+      effects: previewCompartment.reconfigure(livePreviewConfig(true, { space, pagePath, pageId, shareToken, attachment, mountMarkdown, navigate, wikilinks, offerWikilink: setMissingName })),
     });
-    // `session` is a dependency because a fresh view starts in source mode.
-  }, [session, live, space, pagePath, pageId, shareToken, attachment, modeCompartment]);
+  }, [session, space, pagePath, pageId, shareToken, attachment, mountMarkdown, navigate, wikilinks, previewCompartment]);
 
-  return <div className="folio-editor__surface" ref={hostRef} />;
-}
-
-interface ViewportSnapshot {
-  root: HTMLElement;
-  top: number;
-  left: number;
-  progress: number;
-  anchor?: { text: string; offset: number };
-}
-
-function editorScroller(root: HTMLElement | null): HTMLElement | null {
-  // Both modes have their OWN inner scroller. The old code searched only among
-  // the ancestors of `.folio-editor`, so it remembered the shell, not the place
-  // in the document; after a Reading/CodeMirror remount the old node was gone too.
-  // In the share view the height of the editor is set by the outer
-  // `overflow-auto`: the inner `.folio-editor__reading` / `.cm-scroller` exist
-  // there but do not actually scroll (clientHeight === scrollHeight). So the
-  // mere presence of the class is not enough — otherwise we remember their
-  // eternal scrollTop=0.
-  const isScrollable = (node: HTMLElement): boolean => {
-    const overflow = getComputedStyle(node).overflowY;
-    return /(auto|scroll)/.test(overflow) && node.scrollHeight > node.clientHeight + 1;
-  };
-  const own = Array.from(root?.querySelectorAll<HTMLElement>('.folio-editor__reading, .cm-scroller') ?? []).find(
-    isScrollable,
-  );
-  if (own) return own;
-  for (let node = root?.parentElement ?? null; node; node = node.parentElement) {
-    if (isScrollable(node)) return node;
-  }
-  return null;
-}
-
-const VIEWPORT_ANCHORS = 'h1,h2,h3,h4,h5,h6,p,li,blockquote,pre,td,th,.cm-line,.cm-md-cell-line';
-
-function normalizeAnchor(text: string | null | undefined): string {
-  return (text ?? '').replace(/\s+/g, ' ').trim().slice(0, 96);
-}
-
-function captureAnchor(scroller: HTMLElement): ViewportSnapshot['anchor'] {
-  const viewport = scroller.getBoundingClientRect();
-  const candidates = Array.from(scroller.querySelectorAll<HTMLElement>(VIEWPORT_ANCHORS))
-    .map((node) => ({ node, box: node.getBoundingClientRect(), text: normalizeAnchor(node.textContent) }))
-    .filter(({ box, text }) => text.length >= 8 && box.bottom > viewport.top + 8 && box.top < viewport.bottom);
-  candidates.sort((a, b) => Math.abs(a.box.top - viewport.top - 24) - Math.abs(b.box.top - viewport.top - 24));
-  const picked = candidates[0];
-  return picked ? { text: picked.text, offset: picked.box.top - viewport.top } : undefined;
-}
-
-function captureViewport(root: HTMLElement | null): ViewportSnapshot | null {
-  const scroller = editorScroller(root);
-  if (!scroller) return null;
-  const range = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-  return {
-    root: root!,
-    top: scroller.scrollTop,
-    left: scroller.scrollLeft,
-    progress: range > 0 ? scroller.scrollTop / range : 0,
-    anchor: captureAnchor(scroller),
-  };
-}
-
-function restoreViewport({ root, top, left, progress, anchor }: ViewportSnapshot): void {
-  if (!root.isConnected) return;
-  const scroller = editorScroller(root);
-  if (!scroller) return;
-  const range = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-  // The absolute place is saved first — it is more stable than a percentage
-  // when Live and Reading have different heights of images/tables.
-  scroller.scrollTop = Math.min(range, top);
-  scroller.scrollLeft = left;
-
-  if (anchor) {
-    const target = Array.from(scroller.querySelectorAll<HTMLElement>(VIEWPORT_ANCHORS))
-      .map((node) => ({ node, text: normalizeAnchor(node.textContent) }))
-      .filter(({ text }) => text.length >= 8 && (text.includes(anchor.text) || anchor.text.includes(text)))
-      .sort((a, b) => Math.abs(a.text.length - anchor.text.length) - Math.abs(b.text.length - anchor.text.length))[0]?.node;
-    if (target) {
-      const delta = target.getBoundingClientRect().top - scroller.getBoundingClientRect().top - anchor.offset;
-      scroller.scrollTop = Math.max(0, Math.min(range, scroller.scrollTop + delta));
+  const scrolled = useRef<{ view: EditorView; hash: string } | null>(null);
+  useEffect(() => {
+    if (!hash) {
+      scrolled.current = null;
       return;
     }
-  }
-  // If the matching text node does not exist yet (the first layout phase), the
-  // absolute top stays; progress is only a fallback for a much shorter document.
-  if (top > range && range > 0) scroller.scrollTop = Math.round(progress * range);
+    const view = viewRef.current;
+    if (!view || (!synced && !session.ytext.length)) return;
+    if (scrolled.current?.view === view && scrolled.current.hash === hash) return;
+    if (scrollToDocumentFragment(view, hash)) scrolled.current = { view, hash };
+  }, [hash, session, synced]);
+
+  return (
+    <>
+      <div className="folio-editor__surface" ref={hostRef} />
+      {portals}
+      {missingName !== null && (
+        <WikilinkOffer name={missingName} pagePath={pagePath}
+          createPage={shareToken ? undefined : input => api.createPage({ space, ...input, kind: 'doc' })}
+          close={() => setMissingName(null)} showHint={message => { if (viewRef.current) showToast(viewRef.current, message); }} />
+      )}
+      {footer && createPortal(<Backlinks pageId={pageId} />, footer)}
+    </>
+  );
 }

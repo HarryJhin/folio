@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { offlineReaderWorker } from './pwa/buildWorker';
 import { sentryVitePlugin } from '@sentry/vite-plugin';
 
@@ -39,7 +40,13 @@ export default defineConfig({
         ]
       : []),
   ],
-  resolve: { alias: { '@shared': path.resolve(import.meta.dirname, '../shared') } },
+  resolve: {
+    alias: {
+      '@shared': path.resolve(import.meta.dirname, '../shared'),
+      // Markdown also runs in a worker, where the browser entry's DOM decoder cannot load.
+      'decode-named-character-reference': fileURLToPath(import.meta.resolve('decode-named-character-reference')),
+    },
+  },
   server: {
     port: 4871,
     proxy: {
