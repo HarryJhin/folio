@@ -111,12 +111,11 @@ export interface TreePage {
 }
 
 /**
- * Child id → parent id for `pages` (one space), nesting them like storage.ts getTree: the page of a folder is its
- * index page (index.md, or README.md when the scan made it the index) or, failing that, the one page `X.md` /
- * `X.table.md` / … whose stem names the folder `X/`; a page's parent is the page of the nearest folder above it
- * that has one (the root's is the space home). Pages without a parent (the home, or a space without one) are absent.
+ * Folder → the id of its page, for `pages` (one space), like storage.ts getTree: the page of a folder is its index page
+ * (index.md, or README.md when the scan made it the index) or, failing that, the one page `X.md` / `X.table.md` / …
+ * whose stem names the folder `X/`. The root folder `''` maps to the space home. Folders without a page are absent.
  */
-export function treeParents(pages: readonly TreePage[]): Map<string, string> {
+export function folderPageIds(pages: readonly TreePage[]): Map<string, string> {
   const dirOf = (p: TreePage) => posixParent(p.path);
   const pageOfDir = new Map<string, string>();
   for (const p of pages) if (p.is_index) pageOfDir.set(dirOf(p), p.id);
@@ -137,12 +136,27 @@ export function treeParents(pages: readonly TreePage[]): Map<string, string> {
     claims.set(candidate, list);
   }
   for (const [dir, ids] of claims) if (ids.length === 1) pageOfDir.set(dir, ids[0]);
+  return pageOfDir;
+}
 
+/** The folder whose node holds `p` in the tree: the folder it is in, or for an index page (which stands for that
+ * folder) the folder above; null for the home. */
+export function treeFolder(p: TreePage): string | null {
+  const dir = posixParent(p.path);
+  if (!p.is_index) return dir;
+  return dir === '' ? null : posixParent(dir);
+}
+
+/**
+ * Child id → parent id for `pages` (one space), nesting them like storage.ts getTree: a page's parent is the page
+ * (folderPageIds) of the nearest folder above it that has one (the root's is the space home). Pages without a parent
+ * (the home, or a space without one) are absent.
+ */
+export function treeParents(pages: readonly TreePage[]): Map<string, string> {
+  const pageOfDir = folderPageIds(pages);
   const parents = new Map<string, string>();
   for (const p of pages) {
-    // An index page stands for its folder: its parent is found from the folder above.
-    if (p.is_index && dirOf(p) === '') continue;
-    let d: string | null = p.is_index ? posixParent(dirOf(p)) : dirOf(p);
+    let d = treeFolder(p);
     while (d !== null) {
       const owner = pageOfDir.get(d);
       if (owner !== undefined && owner !== p.id) {
@@ -164,8 +178,8 @@ function treeEdges(parents: Map<string, string>, ids: ReadonlySet<string>): Grap
   return edges;
 }
 
-/** The readable pages of `space` as the tree sees them (no templates, no folders) — for the tree option. */
-async function readableTreePages(space: string, viewer: PageViewer): Promise<TreePage[]> {
+/** The readable pages of `space` as the tree sees them (no templates, no folders). */
+export async function readableTreePages(space: string, viewer: PageViewer): Promise<TreePage[]> {
   const params: unknown[] = [space];
   const visible = visiblePagesSql('p', viewer, params, { excludeTemplates: true });
   return query<TreePage>(`SELECT p.id, p.path, p.kind, p.is_index FROM pages_index p WHERE p.space_slug = $1 AND p.kind <> 'folder' AND ${visible}`, params);

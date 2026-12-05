@@ -146,7 +146,9 @@ export function PublicPageBody({ site, page }: PublicPageBodyProps) {
   return (
     <>
       {page.cover && <img src={attachmentUrl(page.cover, { space: page.space, pageId: page.id, publicSite: site, origin: globalThis.location?.origin })} alt="" className="h-40 w-full object-cover sm:h-52" />}
-      {page.publicPost ? <PublicPost key={page.id} post={page.publicPost} lang={site.lang}>{body}</PublicPost> : body}
+      {page.publicPost || page.publicSeries
+        ? <PublicPost key={page.id} post={page.publicPost} series={page.publicSeries} pageId={page.id} pageUrl={markdownSite.pageUrl} lang={site.lang}>{body}</PublicPost>
+        : body}
     </>
   );
 }

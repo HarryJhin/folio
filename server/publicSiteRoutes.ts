@@ -43,6 +43,7 @@ import * as graph from './graph.js';
 import { getPageLinks } from './indexV2/read.js';
 import { resolvePublicPageId } from './publicPageAddress.js';
 import { buildPageDoc } from './pageDoc.js';
+import { publicSeries } from './publicSeries.js';
 import {
   buildPublicSiteInfo,
   getPublicSpace,
@@ -115,7 +116,8 @@ export function registerPublicSiteRoutes(app: FastifyInstance): void {
     // payload's own id differs from the one asked for, which tells the site to move the address bar to it.
     const entry = await resolvePublicPageId(site, (request.params as { id: string }).id);
     if (!entry) throw notFound('page');
-    return { page: await buildPageDoc(entry, { kind: 'public', space: site.slug }), spaceName: site.name };
+    const page = await buildPageDoc(entry, { kind: 'public', space: site.slug });
+    return { page: entry.kind === 'doc' ? { ...page, publicSeries: await publicSeries(entry, site.slug) } : page, spaceName: site.name };
   });
 
   // Wave 2 (Obsidian): an embedded note (`![[Note#Heading]]`) of a public page - the whole page, a heading section or a ^block (server/embed.ts).

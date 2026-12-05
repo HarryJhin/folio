@@ -2075,6 +2075,13 @@
   },
   "publicSite": {
     "contents": "Зміст",
+    "series": "Серія",
+    "seriesShowList": "Показати список",
+    "seriesHideList": "Сховати список",
+    "seriesPrevious": "Попередній допис: {{title}}",
+    "seriesNext": "Наступний допис: {{title}}",
+    "seriesPreviousPost": "Попередній допис",
+    "seriesNextPost": "Наступний допис",
     "publishedOn": "Опубліковано",
     "publishIssue": {
       "date": "Для публікації вкажіть у date дату, час і часовий пояс.",

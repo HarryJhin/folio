@@ -2121,6 +2121,13 @@
   },
   "publicSite": {
     "contents": "목차",
+    "series": "시리즈",
+    "seriesShowList": "목록 보기",
+    "seriesHideList": "숨기기",
+    "seriesPrevious": "이전 포스트: {{title}}",
+    "seriesNext": "다음 포스트: {{title}}",
+    "seriesPreviousPost": "이전 포스트",
+    "seriesNextPost": "다음 포스트",
     "publishedOn": "게시일시",
     "publishIssue": {
       "date": "게시하려면 date에 시간대를 포함한 게시일시를 입력하세요.",

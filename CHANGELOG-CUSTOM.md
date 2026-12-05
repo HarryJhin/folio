@@ -4,6 +4,7 @@ Changes integrated into the `custom` branch, dated by source commit. Since 2026-
 
 ## 2026-12-05
 
+- A document on a public site whose parent page is a base shows its series under the title. The parent is a `.base` page, or a document whose first `base` block lists the page, and the series is that base's public pages in the order of its first view, up to 200. A box links to the parent page, shows the page's position such as 3/8, links to the previous and next page, and opens the whole list on request; if the visitor leaves the list open, the next page with a series they reach without reloading opens with it open. The end of the page has a card for the previous page and one for the next, each with its title; the first page has only the next card and the last page only the previous one. A page that its parent's base does not list, a base that lists fewer than two pages, or a page in a folder that has no public page of its own shows no box and no cards. The app's own reading view is unchanged.
 - Documents open for reading or inline editing according to page permissions. The desktop and mobile mode selectors have been removed. Editors can change text and properties directly, and opening a document leaves its Markdown untouched.
 - Collaborative readers keep unchanged document blocks and their keyboard focus while edits arrive. The outline, notes and to-dos share a background Markdown analysis.
 

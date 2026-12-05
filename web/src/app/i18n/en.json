@@ -2057,6 +2057,13 @@
   },
   "publicSite": {
     "contents": "Table of contents",
+    "series": "Series",
+    "seriesShowList": "Show list",
+    "seriesHideList": "Hide list",
+    "seriesPrevious": "Previous post: {{title}}",
+    "seriesNext": "Next post: {{title}}",
+    "seriesPreviousPost": "Previous post",
+    "seriesNextPost": "Next post",
     "publishedOn": "Published",
     "publishIssue": {
       "date": "To publish this post, set date to a date and time with a time zone.",

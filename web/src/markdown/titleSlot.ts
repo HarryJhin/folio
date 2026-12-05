@@ -38,3 +38,26 @@ export function keepTitleSlot(prose: HTMLElement, host: HTMLElement): () => void
     host.remove();
   };
 }
+
+/** Reading mode: put `host` after the last block of the rendered page. Idempotent; returns whether it moved anything. */
+export function placeEndSlot(prose: HTMLElement, host: HTMLElement): boolean {
+  const root = prose.querySelector<HTMLElement>('.folio-markdown') ?? prose;
+  if (root.lastChild === host) return false;
+  root.append(host);
+  return true;
+}
+
+/** Keeps `host` at the end of the reading page while it renders and re-renders. */
+export function keepEndSlot(prose: HTMLElement, host: HTMLElement): () => void {
+  placeEndSlot(prose, host);
+  if (typeof MutationObserver === 'undefined') return () => undefined;
+  const observer = new MutationObserver((records) => {
+    if (records.every((record) => host.contains(record.target))) return;
+    placeEndSlot(prose, host);
+  });
+  observer.observe(prose, { childList: true, subtree: true });
+  return () => {
+    observer.disconnect();
+    host.remove();
+  };
+}
