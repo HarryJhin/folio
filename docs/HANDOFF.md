@@ -648,6 +648,31 @@ PostgreSQL, not in Git.
   the cut splits, does not match: that block shows "Could not load the base". `BaseEmbed`
   takes `run: 'publicBlock' | 'publicPage'` on a site, gets no editing, and
   stops "Show more" at `BASE_DEFAULT_LIMIT`; a share link still shows a note.
+- **Series.** `publicSeries` in `server/publicSeries.ts` gives a document
+  on a public site the rows of its parent page's base. Only the public page
+  route (`GET .../pages/:id`) adds it to the `PageDoc` (`publicSeries`), so
+  `buildPageDoc`, the base-block route and the app never compute it. The
+  parent is the one the public tree shows: the page (`folderPageIds` over
+  `readableTreePages` with the public viewer, both in `server/graph.ts`) of
+  the folder that holds the page (`treeFolder`). A folder without a page the
+  visitor sees shows as a folder in the tree, so its pages have no series,
+  even when a page further up lists them. The parent's
+  base is the `.base` page itself or the first ```base block of a document,
+  read from the live text when a room is open. `answerPublicBase` runs it, so
+  the rows are public pages in the order of the first view, at most
+  `BASE_DEFAULT_LIMIT`. There is no series when the page is not among the
+  rows, there are fewer than two, or the parent cannot be read (a broken
+  front matter, say): the page itself is still served. `PublicPost` draws
+  `PublicSeries` in the title slot after the date, in any public space, not
+  only a blog: the parent's link, the list (every row a link, the current one
+  `aria-current`), then a bar with the list toggle, the position and links to
+  the previous and next page. The toggle keeps the visitor's last choice for
+  every series while the app is loaded. `PublicSeriesLinks` ends the page
+  with a card for the previous page and one for the next, each with its
+  title, in the end slot that `keepEndSlot` (`web/src/markdown/titleSlot.ts`)
+  keeps after the last block of the rendered page. The two cards keep their
+  sides when one is missing; on a narrow screen they stack, the next card
+  first.
 - **Settings.** `GET|PUT /api/spaces/:space/public-settings` (cookie session
   only; space or instance administrator; audited as `space.public_settings`
   and `space.visibility`; refused for demo accounts). Changing visibility
@@ -1144,6 +1169,10 @@ Each of these was a real defect. They are here so that nobody pays twice.
   need a shared (Redis-backed) limiter and a way to invalidate the cache.
   "Sign in" on a site leads to the main host. The `.agent` rules of a space
   reach the prompt of public Ask runs, so a visitor may get them paraphrased.
+  On each request for a document, the public page route also queries the
+  index for the readable pages of the space, reads the parent page (the text of
+  a document even when it holds no base) and, when the parent has a base, runs
+  it (the series); this cost has not been measured.
 - Spaces inside a product repository: a rename made outside Folio in Git is
   matched to its page by file size (as for PDF and Office files), and a
   Confluence import into such a space still writes `id`s.

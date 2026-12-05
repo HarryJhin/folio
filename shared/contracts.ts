@@ -221,6 +221,15 @@ export const pageDocSchema = pageMetaSchema.extend({
    */
   artifact: z.custom<ArtifactPayload>().optional(),
   publicPost: z.object({ date: z.string().nullable(), toc: z.boolean() }).optional(),
+  /**
+   * A document on a public site whose parent page is a base: the `.base` page itself, or a document whose first
+   * ```base block lists this page. `pages` are that base's public rows in the order of its first view, at most
+   * `BASE_DEFAULT_LIMIT`, this page among them, two at least (server/publicSeries.ts).
+   */
+  publicSeries: z.object({
+    parent: z.object({ id: z.string(), title: z.string() }),
+    pages: z.array(z.object({ id: z.string(), title: z.string() })),
+  }).optional(),
   publishIssue: z.enum(['date', 'published', 'slug', 'slug-conflict']).optional(),
 });
 export type PageDoc = z.infer<typeof pageDocSchema>;
