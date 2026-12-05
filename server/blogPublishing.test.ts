@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   configureBlogPublishing,
   findPostBySlug,
+  indexBlogFields,
   parseBlogFields,
   postIssue,
   postMetadata,
@@ -14,7 +15,19 @@ import {
 import { visiblePagesSql } from './accessSql.js';
 import { findPublicMovedPage, isPublicPage, publicReadablePageIds } from './publicSites.js';
 import { query, queryOne } from './db/pool.js';
-import { createPage, createSpace, deletePage, getEntry, getSpaceDir, movePage, scanSpace, setSpaceRootPathCache, writeDocBody } from './storage.js';
+import {
+  createPage,
+  createSpace,
+  deletePage,
+  getEntry,
+  getSpaceDir,
+  movePage,
+  patchEntryContent,
+  rewriteDocFrontmatter,
+  scanSpace,
+  setSpaceRootPathCache,
+  writeDocBody,
+} from './storage.js';
 import { createUser, setMembership } from './auth/store.js';
 import { restoreTrashItem } from './trash/service.js';
 import { updatePageProperties } from './properties.js';
@@ -22,8 +35,9 @@ import { deleteTestSpace, setUpTestSchema } from './db/testSchema.js';
 
 const space = 'journal';
 const date = '2020-02-29T09:00:00+09:00';
-function fields(yaml: string) {
-  return parseBlogFields('---\n' + yaml + '\n---\nbody');
+const baseBlock = '\n```base\nviews:\n  - type: list\n```\n';
+function fields(yaml: string, body = 'body') {
+  return parseBlogFields('---\n' + yaml + '\n---\n' + body);
 }
 
 it('requires a real calendar date with a timezone and a YAML boolean for published', () => {
@@ -39,22 +53,29 @@ it('requires a real calendar date with a timezone and a YAML boolean for publish
   expect(fields('slug: ../hidden').issue).toBe('slug');
 });
 
+it('marks a document that holds a base block as a listing, with or without front matter', () => {
+  expect(parseBlogFields('# Topic\n' + baseBlock).listing).toBe(true);
+  expect(fields('date: ' + date, '# Topic\n' + baseBlock)).toMatchObject({ listing: true, date: '2020-02-29T00:00:00.000Z' });
+  expect(fields('toc: false').listing).toBe(false);
+  expect(parseBlogFields('# Topic\n\n```js\nconst base = 1;\n```\n').listing).toBe(false);
+});
+
 describe('blog publication policy', () => {
   let clean: () => Promise<void>;
   beforeAll(async () => {
     clean = await setUpTestSchema();
     await query("INSERT INTO spaces(slug,name,visibility) VALUES ($1,$1,'public')", [space]);
-    await configureBlogPublishing(space, ['home'], ['import']);
+    await configureBlogPublishing(space, ['import']);
   });
   afterAll(async () => {
     await clean?.();
   });
 
-  async function page(id: string, path: string, yaml: string) {
+  async function page(id: string, path: string, yaml: string, body?: string) {
     await query(
       `INSERT INTO pages_index(id,space_slug,path,kind,title,blog_fields)
       VALUES ($1,$2,$3,'doc',$1,$4) ON CONFLICT (id) DO UPDATE SET blog_fields=EXCLUDED.blog_fields, path=EXCLUDED.path`,
-      [id, space, path, fields(yaml)],
+      [id, space, path, fields(yaml, body)],
     );
   }
   async function history(id: string) {
@@ -92,6 +113,25 @@ describe('blog publication policy', () => {
     await page('new', 'new.md', 'toc: true');
     expect(await postIssue(space, 'new')).toBe('date');
   });
+  it('serves a page that lists others with a base without a date, and makes it a post once it has one', async () => {
+    await page('topic', 'topic.md', 'toc: true', '# Topic\n' + baseBlock);
+    expect((await publicReadablePageIds(space)).has('topic')).toBe(true);
+    expect(await publicPostSlugs(space)).not.toHaveProperty('topic');
+    expect(await postIssue(space, 'topic')).toBeUndefined();
+    await page('topic', 'topic.md', 'date: ' + date, '# Topic\n' + baseBlock);
+    expect((await publicPostSlugs(space)).topic).toBe('topic');
+    expect(await postMetadata(space, 'topic')).toEqual({ date: '2020-02-29T00:00:00.000Z', toc: true });
+    await page('plain', 'plain.md', 'toc: true');
+    expect((await publicReadablePageIds(space)).has('plain')).toBe(false);
+  });
+  it('withdraws a listing page with published: false, and hides one whose date is invalid', async () => {
+    await page('withdrawn', 'withdrawn.md', 'published: false', '# Withdrawn\n' + baseBlock);
+    expect((await publicReadablePageIds(space)).has('withdrawn')).toBe(false);
+    expect(await postIssue(space, 'withdrawn')).toBeUndefined();
+    await page('typo', 'typo.md', 'date: 2020-02-30T09:00:00+09:00', '# Typo\n' + baseBlock);
+    expect((await publicReadablePageIds(space)).has('typo')).toBe(false);
+    expect(await postIssue(space, 'typo')).toBe('date');
+  });
   it('publishes at the due time without a request, and starts the clock only when access permits it', async () => {
     const when = new Date(Date.now() + 350);
     await page('scheduled', 'scheduled.md', 'date: ' + when.toISOString());
@@ -107,7 +147,7 @@ describe('blog publication policy', () => {
   });
   it('installs policy before the space exists and drops publication history when the space is removed', async () => {
     const fresh = 'new-site';
-    await configureBlogPublishing(fresh, [], []);
+    await configureBlogPublishing(fresh, []);
     await query("INSERT INTO spaces(slug,name,visibility) VALUES ($1,$1,'public')", [fresh]);
     async function insertPage(id: string, raw: string) {
       await query("INSERT INTO pages_index(id,space_slug,path,kind,title,blog_fields) VALUES ($1,$2,'topic.md','doc',$1,$3)", [
@@ -159,11 +199,68 @@ describe('blog publication policy', () => {
     expect((await publicPostSlugs(space)).pending).toBe('next-name');
     expect(await findPostBySlug(space, 'initial-name')).toBeUndefined();
   });
+  it('lists a page once its body holds a base block, and re-reads pages indexed before listings existed', async () => {
+    const native = await createSpace('Publication Listing Test', null, { starterTemplates: false });
+    vi.stubEnv('FOLIO_BLOG_SPACE', native.slug);
+    try {
+      await configureBlogPublishing(native.slug, []);
+      await query("UPDATE spaces SET visibility='public' WHERE slug=$1", [native.slug]);
+      const topic = await createPage({ space: native.slug, parentPath: '', title: 'Topic', kind: 'doc' });
+      const entry = (await getEntry(topic.id))!;
+      expect(await isPublicPage(entry)).toBe(false);
+      await writeDocBody(topic.id, '# Topic\n' + baseBlock);
+      expect(await isPublicPage(entry)).toBe(true);
+      await scanSpace(native.slug);
+      const olderRelease = () => query("UPDATE pages_index SET blog_fields = blog_fields - 'listing' WHERE id=$1", [topic.id]);
+      await olderRelease();
+      expect(await isPublicPage(entry)).toBe(false);
+      await indexBlogFields(native.slug);
+      expect(await isPublicPage(entry)).toBe(true);
+      await olderRelease();
+      await scanSpace(native.slug);
+      expect(await isPublicPage(entry)).toBe(true);
+
+      const live = await createPage({ space: native.slug, parentPath: '', title: 'Live', kind: 'doc' });
+      const liveEntry = (await getEntry(live.id))!;
+      await patchEntryContent(liveEntry, '# Live\n' + baseBlock);
+      expect(await isPublicPage(liveEntry)).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+      await deleteTestSpace(native.slug);
+    }
+  });
+  it('reads a base block inside MDX markup of an .mdx page as a listing on every path that indexes the page', async () => {
+    const site = (await createSpace('Publication MDX Listing Test', null, { starterTemplates: false })).slug;
+    vi.stubEnv('FOLIO_BLOG_SPACE', site);
+    try {
+      await query("UPDATE spaces SET light_footprint=true, visibility='public' WHERE slug=$1", [site]);
+      await setSpaceRootPathCache(site, '', true);
+      await configureBlogPublishing(site, []);
+      const nested = '\n<Note>\n' + baseBlock.trim().split('\n').map((line) => '    ' + line).join('\n') + '\n</Note>\n';
+      expect(parseBlogFields('# Topic\n' + nested).listing).toBe(false);
+      expect(parseBlogFields('# Topic\n' + nested, true).listing).toBe(true);
+
+      await fs.writeFile(path.join(getSpaceDir(site), 'topic.mdx'), '# Topic\n' + nested);
+      await scanSpace(site);
+      const id = 'doc-' + createHash('sha1').update(site + '\0topic.mdx').digest('hex').slice(0, 24);
+      const entry = (await getEntry(id))!;
+      expect(await isPublicPage(entry)).toBe(true);
+
+      await patchEntryContent(entry, '# Edited topic\n' + nested);
+      expect(await isPublicPage(entry)).toBe(true);
+
+      await rewriteDocFrontmatter(id, (raw) => '---\nowner: someone\n---\n' + raw, { preserveContentTime: () => true });
+      expect(await isPublicPage(entry)).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+      await deleteTestSpace(site);
+    }
+  });
   it('indexes property edits from the repository before the next public read', async () => {
     const native = await createSpace('Publication Property Test', null, { starterTemplates: false });
     vi.stubEnv('FOLIO_BLOG_SPACE', native.slug);
     try {
-      await configureBlogPublishing(native.slug, [], []);
+      await configureBlogPublishing(native.slug, []);
       await query("UPDATE spaces SET visibility='public' WHERE slug=$1", [native.slug]);
       const post = await createPage({ space: native.slug, parentPath: '', title: 'First article', kind: 'doc' });
       const entry = (await getEntry(post.id))!;
@@ -221,8 +318,8 @@ describe('blog publication policy', () => {
           .slice(0, 24);
       const old = pathId('article.md');
       const nav = pathId('section.md');
-      await configureBlogPublishing(site, [nav], [old]);
-      await fs.writeFile(path.join(root, 'section.md'), '# Section\n');
+      await configureBlogPublishing(site, [old]);
+      await fs.writeFile(path.join(root, 'section.md'), '# Section\n' + baseBlock);
       await fs.writeFile(path.join(root, 'article.md'), '# Imported article\n');
       await scanSpace(site);
       expect((await publicPostSlugs(site))[old]).toBe('article');
@@ -273,7 +370,7 @@ describe('blog publication policy', () => {
       await query("UPDATE spaces SET light_footprint=true, visibility='public' WHERE slug=$1", [site]);
       await setSpaceRootPathCache(site, '', true);
       const root = getSpaceDir(site);
-      await configureBlogPublishing(site, [], []);
+      await configureBlogPublishing(site, []);
       const first = '---\ndate: ' + date + '\n---\n# First\n';
       const other = first.replace('First', 'Other');
       expect(Buffer.byteLength(first)).toBe(Buffer.byteLength(other));

@@ -36,8 +36,7 @@ describe('public post addresses', () => {
     admin = await auth.createUser({ email: 'editor@example.com', name: 'Editor', passwordHash: 'x', isAdmin: true });
     space = (await storage.createSpace('Journal', admin.id)).slug;
     vi.stubEnv('FOLIO_BLOG_SPACE', space);
-    const home = await storage.resolve(space, '');
-    await configureBlogPublishing(space, [home.id], []);
+    await configureBlogPublishing(space, []);
     await auth.setSpaceVisibility(space, 'public');
     await updatePublicSettings(admin, space, { subdomain: null, domain: host, allowDownload: false, allowAssistant: false }, origin);
     pageId = (await storage.createPage({ space, parentPath: '', title: 'Release notes', kind: 'doc' })).id;
