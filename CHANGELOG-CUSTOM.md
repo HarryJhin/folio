@@ -4,6 +4,7 @@ Changes integrated into the `custom` branch, dated by source commit. Since 2026-
 
 ## Unreleased
 
+- Folio serves its team skills through the MCP Skills extension (`io.modelcontextprotocol/skills`). A client that supports it, such as Claude Code 2.1.331 or later (public beta), offers the pages tagged `skill` that the user can read next to its own skills, without a local copy. A page can set a short skill name in the property `name`; `list_skills` and `get_skill` use it too, and `list_skills` also returns the page title. The server instructions name the two tools at the start, for clients without the extension. ([#22](https://github.com/HarryJhin/folio/pull/22))
 - Shared base pages display their saved views over the pages included in the link. Readers can follow page links in the results, document text and Markdown tables within the same share.
 
 ## 2026-12-05

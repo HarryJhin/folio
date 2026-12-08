@@ -1,14 +1,20 @@
 /**
- * Team skills over MCP (wave "skills"): a skill is an ordinary doc page tagged `skill`. Its name is the page title,
- * its short description the front matter `description`. Nothing is stored apart from the pages: every call asks the
+ * Team skills over MCP (wave "skills"): a skill is an ordinary doc page tagged `skill`. Its name is the front matter
+ * `name` when that is a valid Agent Skills name, else the page title; its short description the front matter
+ * `description`. Nothing is stored apart from the pages: every call asks the
  * page index again, so a page tagged in the browser is visible to the next call without a server restart, and the
  * list is the caller's own (searchPages applies the same ACL as every other read). A public-site actor has no
  * skills at all: those pages are instructions for the team's agents, not published content.
  *
  * The skills the server ships to its own assistant (server/assistant/skills/, read_skill) keep their names: a team
- * page with the same title is left out here, so the built-in one wins.
+ * page with the same name or title is left out here, so the built-in one wins.
+ *
+ * teamSkillSource offers the same pages through the MCP Skills extension (SEP-2640): each page is a skill of one file,
+ * a SKILL.md whose front matter is the skill's name and description and whose text is the page's.
  */
+import { skillEntry, type Skill, type SkillSource } from '@modelcontextprotocol/server/ext/skills';
 import { query } from './db/pool.js';
+import { HttpError } from './errors.js';
 import { searchPages } from './search.js';
 import { listAssistantSkillNames } from './assistant/workspace.js';
 import * as storage from './storage.js';
@@ -19,8 +25,19 @@ export const SKILL_TAG = 'skill';
 /** Skills per answer at most (the search window's own maximum). */
 const SKILLS_LIMIT = 100;
 
+/** Agent Skills limits: https://agentskills.io/specification */
+const SKILL_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const SKILL_NAME_MAX = 64;
+const SKILL_DESCRIPTION_MAX = 1024;
+const SKILL_MIME_TYPE = 'text/markdown';
+
+function isAgentSkillName(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= SKILL_NAME_MAX && SKILL_NAME_RE.test(value);
+}
+
 export interface TeamSkill {
   name: string;
+  title: string;
   description: string;
   id: string;
   space: string;
@@ -43,11 +60,13 @@ export async function listTeamSkills(user: User): Promise<TeamSkill[]> {
   const builtIn = new Set(await listAssistantSkillNames());
   const skills: TeamSkill[] = [];
   for (const p of pages) {
-    if (builtIn.has(p.title)) continue;
     const row = byId.get(p.id);
-    const description = row?.frontmatter?.description;
+    const { name: ownName, description } = row?.frontmatter ?? {};
+    const name = isAgentSkillName(ownName) ? ownName : p.title;
+    if (builtIn.has(p.title) || builtIn.has(name)) continue;
     skills.push({
-      name: p.title,
+      name,
+      title: p.title,
       description: typeof description === 'string' ? description.trim() : '',
       id: p.id,
       space: p.space,
@@ -58,23 +77,28 @@ export async function listTeamSkills(user: User): Promise<TeamSkill[]> {
   return skills.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }
 
-/** A prompt name is an identifier: the title lowercased, other characters as dashes. */
+function slugOf(text: string): string {
+  return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '');
+}
+
+/** A prompt name is an identifier: the skill's name lowercased, other characters as dashes. */
 export function skillPromptName(skill: TeamSkill, all: TeamSkill[]): string {
-  const slug = skill.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') || 'skill';
-  const clash = all.some((s) => s.id !== skill.id && s.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') === slug);
+  const slug = slugOf(skill.name) || 'skill';
+  const clash = all.some((s) => s.id !== skill.id && slugOf(s.name) === slug);
   return clash ? `${slug}-${skill.id.slice(0, 8)}` : slug;
 }
 
 export type SkillLookup = { skill: TeamSkill } | { error: string };
 
-/** One skill by page id, exact title (case-insensitive) or prompt name. Several skills of one title: ask for the id. */
+/** One skill by page id, then by name or prompt name, then by title (case-insensitive). Several skills of one name: ask for the id. */
 export function findSkill(all: TeamSkill[], ref: string): SkillLookup {
   const wanted = ref.trim();
   if (!wanted) return { error: 'skill not found; call list_skills' };
   const byId = all.find((s) => s.id === wanted);
   if (byId) return { skill: byId };
   const lower = wanted.toLowerCase();
-  const matches = all.filter((s) => s.name.toLowerCase() === lower || skillPromptName(s, all) === lower);
+  const named = all.filter((s) => s.name.toLowerCase() === lower || skillPromptName(s, all).toLowerCase() === lower);
+  const matches = named.length > 0 ? named : all.filter((s) => s.title.toLowerCase() === lower);
   if (matches.length === 1) return { skill: matches[0] };
   if (matches.length > 1) return { error: `several skills are named "${wanted}"; pass one of these page ids: ${matches.map((s) => `${s.id} (${s.space})`).join(', ')}` };
   return { error: 'skill not found; call list_skills' };
@@ -87,4 +111,78 @@ export async function readSkillText(skill: TeamSkill): Promise<string> {
     if (live !== undefined && live !== null) return live;
   }
   return storage.readFreshDocBody(skill.id);
+}
+
+/** Agent Skills names are ASCII and short, so many titles give none: the page id stands in. */
+function agentSkillName(skill: TeamSkill): string {
+  return [slugOf(skill.name), slugOf(skill.id)].find(isAgentSkillName) ?? 'skill';
+}
+
+/** The page id keeps two skills of one name apart whoever is asking, and a hidden page never changes another's address. */
+function skillFolderUri(skill: TeamSkill): string {
+  return `skill://${encodeURIComponent(skill.space)}/${encodeURIComponent(skill.id)}`;
+}
+
+function skillUri(skill: TeamSkill): string {
+  return `${skillFolderUri(skill)}/${agentSkillName(skill)}/SKILL.md`;
+}
+
+function oneLine(text: string): string {
+  return text.replace(/[\s\p{Cc}]+/gu, ' ').trim();
+}
+
+function agentSkillDescription(skill: TeamSkill): string {
+  return [...(oneLine(skill.description) || `Team skill "${oneLine(skill.title)}"`)].slice(0, SKILL_DESCRIPTION_MAX).join('');
+}
+
+/**
+ * The skill's SKILL.md, or undefined when its page cannot be read: the file went away after the index was read, or its
+ * front matter no longer parses. Such a skill is not served, so that one page never fails the whole list.
+ */
+async function skillFile(skill: TeamSkill): Promise<string | undefined> {
+  try {
+    // A JSON string is a YAML string too; unquoted, a name like 2026 would be read as a number.
+    return `---\nname: ${JSON.stringify(agentSkillName(skill))}\ndescription: ${JSON.stringify(agentSkillDescription(skill))}\n---\n\n${await readSkillText(skill)}`;
+  } catch (err) {
+    if (!(err instanceof HttpError && err.status === 404)) {
+      console.warn(`[mcp] skill ${skill.space}/${skill.path}: not served, could not read the page:`, err instanceof Error ? err.message.split('\n')[0] : err);
+    }
+    return undefined;
+  }
+}
+
+async function agentSkill(skill: TeamSkill): Promise<Skill | undefined> {
+  const text = await skillFile(skill);
+  return text === undefined ? undefined : skillEntry(agentSkillName(skill), { 'SKILL.md': text }, { baseUri: skillFolderUri(skill) });
+}
+
+/** Team skills for the Skills extension. `canRead` is read_page's gate, for rights that changed after the index was read. */
+export function teamSkillSource(listSkills: () => Promise<TeamSkill[]>, canRead: (pageId: string) => Promise<boolean>): SkillSource {
+  const skillAt = async (uri: string): Promise<TeamSkill | undefined> => {
+    const skill = (await listSkills()).find((s) => skillUri(s) === uri);
+    return skill && (await canRead(skill.id)) ? skill : undefined;
+  };
+  return {
+    async list() {
+      const skills = await Promise.all((await listSkills()).map(agentSkill));
+      return { skills: skills.filter((s) => s !== undefined) };
+    },
+    async get(uri) {
+      const skill = await skillAt(uri);
+      return skill && agentSkill(skill);
+    },
+    async read(uri) {
+      const skill = await skillAt(uri);
+      const text = skill && (await skillFile(skill));
+      return text === undefined ? undefined : { text, mimeType: SKILL_MIME_TYPE };
+    },
+    async listResources() {
+      const resources = await Promise.all(
+        (await listSkills()).map(async (s) =>
+          (await skillFile(s)) === undefined ? undefined : { uri: skillUri(s), name: agentSkillName(s), title: s.title, description: agentSkillDescription(s), mimeType: SKILL_MIME_TYPE },
+        ),
+      );
+      return resources.filter((r) => r !== undefined);
+    },
+  };
 }
