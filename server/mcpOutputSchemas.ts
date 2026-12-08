@@ -285,11 +285,12 @@ export const outputSchemas = {
   },
   list_skills: {
     skills: z
-      .array(z.looseObject({ name: z.string().describe('Page title'), description: z.string().describe('Front matter description; empty when the page has none'), id: z.string().describe('Page id'), space: z.string(), path: z.string(), updatedAt: z.string() }))
+      .array(z.looseObject({ name: z.string().describe('Front matter name, else the page title'), title: z.string().describe('Page title'), description: z.string().describe('Front matter description; empty when the page has none'), id: z.string().describe('Page id'), space: z.string(), path: z.string(), updatedAt: z.string() }))
       .describe('Team skills the caller can read, by name'),
   },
   get_skill: {
-    name: z.string().describe('Page title'),
+    name: z.string().describe('Front matter name, else the page title'),
+    title: z.string().describe('Page title'),
     description: z.string(),
     id: z.string().describe('Page id'),
     space: z.string(),

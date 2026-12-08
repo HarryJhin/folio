@@ -725,10 +725,20 @@ PostgreSQL, not in Git.
   tools. Metadata and audience are built from `PUBLIC_URL`, so it must be set
   to the public address, and the reverse proxy must pass `/.well-known/*` and
   `/oauth/*` to the app.
+- **Team skills** (`server/mcpSkills.ts`): pages tagged `skill`, read from the
+  page index on every request, behind `list_skills`, `get_skill`, the prompts
+  and the MCP Skills extension (SEP-2640). The extension is the SDK's
+  `SkillsExtension` over `teamSkillSource`; it builds a `SKILL.md` from the page
+  and hashes exactly the text it serves. A skill's address holds the page id,
+  so it never depends on which other skills the caller may see. Codex does not
+  support the extension (0.174.0), so the tools and the first 512 characters of
+  the instructions stay the way in for it. Each skill is one file; supporting
+  files and the stdio bridge are open.
 - **stdio bridge** (`server/mcpStdio.ts`, `npm run mcp:stdio`): for clients
   that only speak stdio and for directories that start a server from a Docker
   image to inspect it. With `FOLIO_URL` and `FOLIO_TOKEN` it forwards tools,
-  prompts and instructions to `<FOLIO_URL>/mcp` unchanged. Without a reachable
+  prompts, resources and instructions to `<FOLIO_URL>/mcp` unchanged, but not
+  the Skills extension. Without a reachable
   instance (or with a rejected token, checked within 5 s at startup) it starts
   in catalog mode: `tools/list` comes from `buildFolioMcpServer` with a
   placeholder actor, so the definitions never drift, and every tool call is an

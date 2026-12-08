@@ -679,9 +679,10 @@ the page changes only when an editor or admin accepts it in the **On review**
 list, which shows line-by-line differences. Only Markdown pages are covered.
 
 **Team skills.** A page tagged `skill`, with a `description` property, is
-offered to every connected agent through `list_skills`, `get_skill` and MCP
-prompts, so the team's instructions live in the wiki and not in a prompt file on
-each machine. Details: [docs/TEAM-SKILLS.md](docs/TEAM-SKILLS.md).
+offered to every connected agent through the MCP Skills extension, the tools
+`list_skills` and `get_skill`, and MCP prompts, so the team's instructions live
+in the wiki and not in a prompt file on each machine. Details:
+[docs/TEAM-SKILLS.md](docs/TEAM-SKILLS.md).
 
 **Markdown for an agent.** Any page — with its child pages, if you want — is
 one link that returns clean Markdown. No scraping, no HTML, no login flow:

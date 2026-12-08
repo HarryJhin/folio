@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { SkillsClient } from '@modelcontextprotocol/client/ext/skills';
 import { Client as LegacyClient } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport as LegacyTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -58,6 +59,23 @@ describe('Folio MCP over HTTP', () => {
       await expect(client.getPrompt({ name: 'missing-prompt' })).rejects.toMatchObject({ code: -32602 });
       expect(client.getServerCapabilities()).toMatchObject({ tools: { listChanged: false }, prompts: { listChanged: false } });
       expect(client.getDiscoverResult()?.supportedVersions).toContain('2026-07-28');
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('serves team skills through the Skills extension of the 2026-07-28 API', async () => {
+    const client = new Client({ name: 'skills-wire-test', version: '1' }, { versionNegotiation: { mode: { pin: '2026-07-28' } } });
+    try {
+      await client.connect(new StreamableHTTPClientTransport(new URL('/mcp', base), { requestInit: { headers: { authorization: `Bearer ${token}` } } }));
+      expect(client.getServerCapabilities()).toMatchObject({ resources: { listChanged: false }, extensions: { 'io.modelcontextprotocol/skills': {} } });
+      const skills = new SkillsClient(client);
+      const listing = await skills.list();
+      expect(listing).toMatchObject({ ttlMs: 0, cacheScope: 'private', skills: [{ frontmatter: { name: 'release-notes', description: 'Team skill "Release notes"' } }] });
+      expect(await skills.read(listing.skills[0])).toMatchObject({ verified: true, body: expect.stringContaining('Summarize the changes.') });
+      const unknown = `skill://${space}/missing/release-notes/SKILL.md`;
+      await expect(skills.get(unknown)).rejects.toMatchObject({ code: -32602 });
+      await expect(client.readResource({ uri: unknown })).rejects.toMatchObject({ code: -32602 });
     } finally {
       await client.close();
     }

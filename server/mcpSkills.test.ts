@@ -1,8 +1,12 @@
 /**
- * Team skills over MCP: list_skills, get_skill and the prompts, real PG + files, through the SDK's in-memory transport.
+ * Team skills over MCP: list_skills, get_skill, the prompts and the Skills extension (SEP-2640), real PG + files,
+ * through the SDK's in-memory transport.
  */
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { Client as HostClient } from '@modelcontextprotocol/client';
+import { SkillsClient } from '@modelcontextprotocol/client/ext/skills';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -21,6 +25,18 @@ async function withClient<T>(actor: McpActor, fn: (client: Client) => Promise<T>
   await Promise.all([client.connect(clientTransport), server.connect(serverTransport)]);
   try {
     return await fn(client);
+  } finally {
+    await client.close();
+  }
+}
+/** The official host-side client: it checks every entry's shape and every file's size, digest and front matter. */
+async function withSkills<T>(actor: McpActor, fn: (skills: SkillsClient, client: HostClient) => Promise<T>): Promise<T> {
+  const server = buildFolioMcpServer(actor);
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new HostClient({ name: 'test-host', version: '1.0.0' });
+  await Promise.all([client.connect(clientTransport), server.connect(serverTransport)]);
+  try {
+    return await fn(new SkillsClient(client), client);
   } finally {
     await client.close();
   }
@@ -116,8 +132,157 @@ describe('MCP team skills (real PG)', () => {
     }
   });
 
-  it('the instructions mention the tools and stay within the Claude Code limit', () => {
-    expect(FOLIO_MCP_INSTRUCTIONS).toContain('list_skills');
+  describe('names and the Skills extension', () => {
+    beforeAll(async () => {
+      await put('handbook.md', '---\ntags: [skill]\nname: team-wiki\ndescription: |\n  Find and edit "wiki" pages.\n  Use it for notes: too.\n---\n# Working with the wiki\n\nSearch first.\n');
+      await put('review.md', '---\ntags: [skill]\n---\n# Résumé review\n\nBe kind.\n');
+      await put('numeric.md', '---\ntags: [skill]\nname: "2026"\n---\n# Yearly plan\n\nPlan the year.\n');
+      await put('invalid-name.md', '---\ntags: [skill]\nname: Not A Name\n---\n# Call notes\n\nWrite them down.\n');
+      await storage.scanSpace(slug);
+      for (const rel of ['handbook.md', 'review.md']) ids[rel] = (await storage.getEntryIdByExactPath(slug, rel))!;
+    });
+
+    it('the tools and the prompts use the front matter name, and get_skill still finds the page title', async () => {
+      const list = (await call(as(member), 'list_skills')).structuredContent as { skills: Array<Record<string, string>> };
+      expect(list.skills.find((s) => s.id === ids['handbook.md'])).toMatchObject({ name: 'team-wiki', title: 'Working with the wiki' });
+      expect(list.skills.find((s) => s.title === 'Call notes')).toMatchObject({ name: 'Call notes' });
+      for (const ref of ['team-wiki', 'working with the wiki', ids['handbook.md']]) {
+        expect((await call(as(member), 'get_skill', { skill: ref })).structuredContent, ref).toMatchObject({ id: ids['handbook.md'], markdown: expect.stringContaining('Search first.') });
+      }
+      const prompts = await withClient(as(member), (c) => c.listPrompts());
+      expect(prompts.prompts).toContainEqual(expect.objectContaining({ name: 'team-wiki', title: 'Working with the wiki' }));
+    });
+
+    it('skills/list describes each skill, and its SKILL.md passes the host-side checks', async () => {
+      await withSkills(as(member), async (skills, client) => {
+        expect(skills.supported).toBe(true);
+        const listed = (await skills.list()).skills;
+        const byName = new Map(listed.map((s) => [s.frontmatter.name, s]));
+        expect([...byName.keys()]).toEqual(expect.arrayContaining(['team-wiki', 'release-process', 'secret-skill', '2026', 'call-notes', ids['review.md'].toLowerCase()]));
+        expect(byName.has('folio-content')).toBe(false);
+
+        const wiki = byName.get('team-wiki')!;
+        expect(wiki.uri).toBe(`skill://${slug}/${ids['handbook.md']}/team-wiki/SKILL.md`);
+        expect(wiki.frontmatter).toEqual({ name: 'team-wiki', description: 'Find and edit "wiki" pages. Use it for notes: too.' });
+        expect(byName.get('call-notes')!.frontmatter.description).toBe('Team skill "Call notes"');
+        for (const entry of listed) {
+          const file = await skills.read(entry);
+          expect(file).toMatchObject({ verified: true, mimeType: 'text/markdown' });
+          expect(entry.resources).toEqual([{ uri: entry.uri, size: Buffer.byteLength(file.text!), digest: `sha256:${createHash('sha256').update(file.text!).digest('hex')}` }]);
+        }
+        expect((await skills.read(wiki)).body).toContain('# Working with the wiki\n\nSearch first.');
+
+        const { resources } = await client.listResources();
+        expect(resources.map((r) => r.uri).sort()).toEqual(listed.map((s) => s.uri).sort());
+        expect(resources).toContainEqual({ uri: wiki.uri, ...wiki.frontmatter, title: 'Working with the wiki', mimeType: 'text/markdown' });
+      });
+    });
+
+    it('skills/get returns the current digest after an edit', async () => {
+      await withSkills(as(member), async (skills) => {
+        const before = (await skills.list()).skills.find((s) => s.frontmatter.name === 'team-wiki')!;
+        await put('handbook.md', '---\ntags: [skill]\nname: team-wiki\ndescription: Edited\n---\n# Working with the wiki\n\nRead first.\n');
+        await storage.scanSpace(slug);
+        await expect(skills.read(before)).rejects.toThrow();
+        const { skill } = await skills.get(before.uri);
+        expect(skill.frontmatter.description).toBe('Edited');
+        expect((await skills.read(skill)).body).toContain('Read first.');
+      });
+    });
+
+    it('a skill the caller cannot read is not listed, and its address answers like one that does not exist', async () => {
+      const secret = await withSkills(as(member), async (skills) => (await skills.list()).skills.find((s) => s.frontmatter.name === 'secret-skill')!);
+      await withSkills(as(outsider), async (skills, client) => {
+        expect((await skills.list()).skills.map((s) => s.uri)).not.toContain(secret.uri);
+        const missing = secret.uri.replace(ids['secret-skill.md'], 'missing');
+        const plain = `skill://${slug}/${ids['plain.md']}/plain-page/SKILL.md`;
+        for (const uri of [secret.uri, missing, plain]) {
+          await expect(skills.get(uri), uri).rejects.toMatchObject({ code: -32602, message: expect.stringContaining(`No skill is served at ${uri}`) });
+          await expect(client.readResource({ uri }), uri).rejects.toThrow(/not found/i);
+        }
+      });
+    });
+
+    it('a skill whose file is gone leaves the rest of the list intact', async () => {
+      await put('gone.md', '---\ntags: [skill]\n---\n# Gone skill\n\nBody.\n');
+      await storage.scanSpace(slug);
+      await withSkills(as(member), async (skills) => {
+        const gone = (await skills.list()).skills.find((s) => s.frontmatter.name === 'gone-skill')!;
+        await fs.rm(path.join(dir, 'gone.md'));
+        const names = (await skills.list()).skills.map((s) => s.frontmatter.name);
+        expect(names).toContain('team-wiki');
+        expect(names).not.toContain('gone-skill');
+        await expect(skills.get(gone.uri)).rejects.toMatchObject({ code: -32602 });
+      });
+    });
+
+    it('a skill whose front matter no longer parses leaves the rest of the list intact', async () => {
+      await put('broken.md', '---\ntags: [skill]\ndescription: Fine\n---\n# Broken skill\n\nBody.\n');
+      await storage.scanSpace(slug);
+      await withSkills(as(member), async (skills, client) => {
+        const broken = (await skills.list()).skills.find((s) => s.frontmatter.name === 'broken-skill')!;
+        await put('broken.md', '---\ntags: [skill]\ndescription: Notes: how we write them\n---\n# Broken skill\n\nBody.\n');
+        await storage.scanSpace(slug);
+        const uris = (await skills.list()).skills.map((s) => s.uri);
+        expect(uris).toContain(`skill://${slug}/${ids['handbook.md']}/team-wiki/SKILL.md`);
+        expect(uris).not.toContain(broken.uri);
+        expect((await client.listResources()).resources.map((r) => r.uri).sort()).toEqual(uris.sort());
+        await expect(skills.get(broken.uri)).rejects.toMatchObject({ code: -32602 });
+      });
+      await fs.rm(path.join(dir, 'broken.md'));
+      await storage.scanSpace(slug);
+    });
+
+    it('keeps to the limits of Agent Skills: a long title gives way to the page id, a long description is cut', async () => {
+      await put('long.md', `---\ntags: [skill]\ndescription: ${'d'.repeat(1100)}\n---\n# ${'Long '.repeat(14)}title\n\nBody.\n`);
+      await put('taken.md', '---\ntags: [skill]\nname: folio-content\n---\n# Another title\n\nShadows a built-in skill.\n');
+      await storage.scanSpace(slug);
+      const longId = (await storage.getEntryIdByExactPath(slug, 'long.md'))!;
+      const listed = await withSkills(as(member), async (skills) => (await skills.list()).skills);
+      expect(listed.find((s) => s.uri.includes(longId))!.frontmatter).toEqual({ name: longId.toLowerCase(), description: 'd'.repeat(1024) });
+      expect(listed.map((s) => s.frontmatter.name)).not.toContain('folio-content');
+    });
+
+    it('every listed prompt opens, also when two skills share a name', async () => {
+      await put('twin-a.md', '---\ntags: [skill]\nname: twin\n---\n# First twin\n\nBody A.\n');
+      await put('twin-b.md', '---\ntags: [skill]\n---\n# Twin\n\nBody B.\n');
+      await storage.scanSpace(slug);
+      await withClient(as(member), async (c) => {
+        const twins = (await c.listPrompts()).prompts.filter((p) => p.name.startsWith('twin'));
+        expect(twins).toHaveLength(2);
+        const bodies = await Promise.all(twins.map(async (p) => ((await c.getPrompt({ name: p.name })).messages[0].content as { text: string }).text));
+        expect(bodies.map((b) => b.slice(-8).trim()).sort()).toEqual(['Body A.', 'Body B.']);
+      });
+    });
+
+    it('a skill name goes before the same words in another page title', async () => {
+      await put('cut.md', '---\ntags: [skill]\nname: deploy\n---\n# Cut a version\n\nBy name.\n');
+      await put('ship.md', '---\ntags: [skill]\nname: ship\n---\n# Deploy\n\nBy title.\n');
+      await storage.scanSpace(slug);
+      expect((await call(as(member), 'get_skill', { skill: 'deploy' })).structuredContent).toMatchObject({ title: 'Cut a version' });
+      const prompt = await withClient(as(member), (c) => c.getPrompt({ name: 'deploy' }));
+      expect((prompt.messages[0].content as { text: string }).text).toContain('By name.');
+    });
+
+    it('a public-site actor is served no skill', async () => {
+      const { uri } = await withSkills(as(member), async (skills) => (await skills.list()).skills.find((s) => s.frontmatter.name === 'team-wiki')!);
+      await query(`UPDATE spaces SET visibility = 'public' WHERE slug = $1`, [slug]);
+      try {
+        const visitor = await authStore.findUserById(authStore.PUBLIC_VISITOR_USER_ID);
+        await withSkills({ user: visitor!, scopes: ['read'], tokenId: 'skills-public', publicSpace: slug }, async (skills, client) => {
+          expect((await skills.list()).skills).toEqual([]);
+          await expect(skills.get(uri)).rejects.toMatchObject({ code: -32602 });
+          await expect(client.readResource({ uri })).rejects.toThrow(/not found/i);
+        });
+      } finally {
+        await query(`UPDATE spaces SET visibility = 'private' WHERE slug = $1`, [slug]);
+      }
+    });
+  });
+
+  it('the instructions name the tools in the first 512 characters and stay within 2048', () => {
+    expect(FOLIO_MCP_INSTRUCTIONS.slice(0, 512)).toContain('list_skills');
+    expect(FOLIO_MCP_INSTRUCTIONS.slice(0, 512)).toContain('get_skill');
     expect(FOLIO_MCP_INSTRUCTIONS.length).toBeLessThanOrEqual(2048);
   });
 });
