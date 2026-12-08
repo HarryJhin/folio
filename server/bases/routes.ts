@@ -16,7 +16,7 @@ import { z } from 'zod';
 import type { BaseConfig, BaseQueryResponse, BaseSourceResponse } from '../../shared/bases/types.js';
 import { BASE_DEFAULT_LIMIT, BASE_MAX_BYTES } from '../../shared/bases/types.js';
 import { parseBaseConfig } from '../../shared/bases/parse.js';
-import { userViewer } from '../accessSql.js';
+import { userViewer, type PageViewer } from '../accessSql.js';
 import { recordAudit } from '../audit.js';
 import * as session from '../auth/session.js';
 import { badRequest } from '../errors.js';
@@ -91,13 +91,14 @@ export async function answerBase(request: FastifyRequest, space: string, text: s
   return runBaseText(text, { space, viewer: userViewer(user), spaceEditor: session.roleAtLeast(role, 'editor'), tokenMayWrite: tokenMayWrite(request), thisPageId }, window);
 }
 
-/**
- * Runs a base for an anonymous visitor of the public site of `space`: the rows are the public pages only (accessSql.ts,
- * viewer kind 'public'), every row has canEdit false, and a call returns BASE_DEFAULT_LIMIT rows at most.
- */
-export function answerPublicBase(space: string, text: string, thisPageId: string, window: BaseWindow): Promise<BaseQueryResponse> {
+export function answerGuestBase(
+  viewer: Exclude<PageViewer, { kind: 'user' }> & { space: string },
+  text: string,
+  thisPageId: string,
+  window: BaseWindow,
+): Promise<BaseQueryResponse> {
   const limit = Math.min(window.limit ?? BASE_DEFAULT_LIMIT, BASE_DEFAULT_LIMIT);
-  return runBaseText(text, { space, viewer: { kind: 'public', space }, spaceEditor: false, tokenMayWrite: false, thisPageId }, { ...window, limit });
+  return runBaseText(text, { space: viewer.space, viewer, spaceEditor: false, tokenMayWrite: false, thisPageId }, { ...window, limit });
 }
 
 export function windowParams(query: unknown): BaseWindow {

@@ -379,6 +379,16 @@ async function publicGet<T>(input: string): Promise<T> {
   return publicRequest<T>(input, { credentials: 'omit' });
 }
 
+type BaseViewWindow = { view?: string; limit?: number };
+
+function guestBasePage(prefix: string, id: string, window: BaseViewWindow) {
+  const params = new URLSearchParams();
+  if (window.view !== undefined) params.set('view', window.view);
+  if (window.limit !== undefined) params.set('limit', String(window.limit));
+  const qs = params.toString();
+  return publicGet<import('@shared/bases/types').BaseQueryResponse>(`${prefix}/pages/${encodeURIComponent(id)}/base${qs ? `?${qs}` : ''}`);
+}
+
 /**
  * POST for the anonymous `/api/public/**` routes (the visitors' Ask AI, a base block's view): publicGet's rules — no
  * UNAUTHORIZED_EVENT, no retries (a retried POST could start a second run) — plus the 429's `Retry-After`
@@ -1372,13 +1382,10 @@ export const api = {
     publicGet<import('@shared/contracts').GraphResponse>(`/api/public/spaces/${encodeURIComponent(slug)}/graph?tags=0&files=0&unresolved=0&tree=1`),
 
   /** GET /api/public/spaces/:slug/pages/:id/base — a public `.base` page's view; its rows are the public pages only. */
-  publicBasePage: (slug: string, id: string, window: { view?: string; limit?: number }) => {
-    const params = new URLSearchParams();
-    if (window.view !== undefined) params.set('view', window.view);
-    if (window.limit !== undefined) params.set('limit', String(window.limit));
-    const qs = params.toString();
-    return publicGet<import('@shared/bases/types').BaseQueryResponse>(`/api/public/spaces/${encodeURIComponent(slug)}/pages/${encodeURIComponent(id)}/base${qs ? `?${qs}` : ''}`);
-  },
+  publicBasePage: (slug: string, id: string, window: BaseViewWindow) =>
+    guestBasePage(`/api/public/spaces/${encodeURIComponent(slug)}`, id, window),
+  sharedBasePage: (token: string, id: string, window: BaseViewWindow) =>
+    guestBasePage(`/api/share/${encodeURIComponent(token)}`, id, window),
   /** POST /api/public/spaces/:slug/pages/:id/base-block — a ```base block that public page holds; 404 for any other. */
   publicBaseBlock: (slug: string, id: string, body: import('@shared/bases/types').PublicBaseBlockBody) =>
     publicPost<import('@shared/bases/types').BaseQueryResponse>(`/api/public/spaces/${encodeURIComponent(slug)}/pages/${encodeURIComponent(id)}/base-block`, body),

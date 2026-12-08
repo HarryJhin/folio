@@ -32,7 +32,8 @@ import { notClosedSql, spacesWithRoleSql } from './access/roleSql.js';
 
 export type PageViewer =
   | { kind: 'user'; userId: string; isInstanceAdmin: boolean }
-  | { kind: 'public'; space: string };
+  | { kind: 'public'; space: string }
+  | { kind: 'share'; pageIds: ReadonlySet<string>; shareId?: string };
 
 export interface VisiblePagesOptions {
   /** Also hide `_templates/**` (always hidden for the public reader). */
@@ -60,6 +61,10 @@ export function visiblePagesSql(alias: string, viewer: PageViewer, params: unkno
   const p = alias;
   // Mirrors storage.isUnderTemplates (can't call it from SQL) — keep in sync.
   const notTemplate = `NOT (${p}.path = '_templates' OR substr(${p}.path, 1, 11) = '_templates/')`;
+  if (viewer.kind === 'share') {
+    const ids = sqlParam(params, [...viewer.pageIds]);
+    return `(${p}.id = ANY(${ids}::text[])${options.excludeTemplates ? ` AND ${notTemplate}` : ''})`;
+  }
   if (viewer.kind === 'public') {
     const space = sqlParam(params, viewer.space);
     return `(${p}.space_slug = ${space}

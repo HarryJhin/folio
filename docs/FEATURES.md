@@ -376,8 +376,8 @@ the line number.
   filter statements; words and phrases are dropped, and the dialog says so.
 - **`base` code blocks in documents** show the same view (in read-only documents and as
   a widget in the editor; read-only, a click reveals the source), with `this`
-  meaning the document. Share links show a note instead, because a base
-  exposes properties; a public site shows the view over its public pages
+  meaning the document. A block inside a shared document shows a note.
+  A public site shows the view over its public pages
   (section 7).
 - **Export and search.** A base exports to Markdown as its YAML inside a `base`
   code fence; `kind:base` works in search.
@@ -671,6 +671,12 @@ Markdown — convenient for external agents.
 restrictions, nor anything below it: such a page is shared only by a link
 made for that page itself. This is checked on every visit, so restricting a
 page later also removes it from links that already exist.
+
+A shared `.base` page displays its saved views in read-only mode. The rows
+come from the pages the link grants. The view shows 50 rows initially and
+can display up to 200. A view with no matching pages shows
+zero results. Links in base results, shared documents and their Markdown
+tables open other pages within the same share.
 
 A signed-in reader who can open the page is sent from `/share/<token>` to the
 normal page in their own account, with their own rights; add `?as=guest` to

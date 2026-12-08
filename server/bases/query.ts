@@ -88,7 +88,7 @@ function canEditSql(viewer: PageViewer, params: unknown[], spaceEditor: boolean)
 const ROW_COLUMNS = 'p.id, p.path, p.title, p.kind, p.file_size, p.file_mtime, p.updated_at, p.frontmatter';
 
 /** Tags and links of `rows` (in place). Links to pages outside `readable` are kept as written. */
-async function attachTagsAndLinks(rows: BaseRowData[], readable: Map<string, string>): Promise<void> {
+async function attachTagsAndLinks(rows: BaseRowData[], readable: Map<string, string>, viewer: PageViewer): Promise<void> {
   if (rows.length === 0) return;
   const ids = rows.map((r) => r.id);
   const byId = new Map(rows.map((r) => [r.id, r]));
@@ -104,11 +104,11 @@ async function attachTagsAndLinks(rows: BaseRowData[], readable: Map<string, str
   for (const l of linkRows) {
     const row = byId.get(l.s);
     if (!row) continue;
-    const open = l.target_page_id !== null && readable.has(l.target_page_id);
-    const target = l.kind === 'page' ? (open ? (readable.get(l.target_page_id!) ?? l.target_path) : l.link_path) : l.kind === 'asset' ? l.target_path : l.link_path;
+    const pagePath = l.target_page_id ? readable.get(l.target_page_id) : undefined;
+    const target = pagePath ?? (l.kind === 'asset' && viewer.kind !== 'share' ? l.target_path : l.link_path);
     if (!target) continue;
     if (!row.links.includes(target)) row.links.push(target);
-    if (open && !row.linkIds!.includes(l.target_page_id!)) row.linkIds!.push(l.target_page_id!);
+    if (pagePath && l.target_page_id && !row.linkIds!.includes(l.target_page_id)) row.linkIds!.push(l.target_page_id);
     if (l.syntax === 'embed' || l.syntax === 'image') row.embeds!.push(target);
   }
 }
@@ -179,14 +179,14 @@ export async function queryBase(opts: BaseQueryOptions): Promise<BaseQueryRespon
   // The titles of the folders' pages (readable ones; a closed page shows its slug).
   const folderTitles = opts.folderTitles ? folderTitleMap(all) : null;
 
-  await attachTagsAndLinks(rows, readable);
+  await attachTagsAndLinks(rows, readable, viewer);
   const extra = baseReadsFields(config, ['backlinks', 'ctime']);
   if (extra.has('backlinks')) await attachBacklinks(rows, space, viewer);
   if (extra.has('ctime')) await attachCtime(rows, space);
 
   const rowByPath = new Map(rows.map((r) => [r.path, r]));
   const thisRow = opts.thisPageId ? await loadOne(opts.thisPageId, viewer) : null;
-  if (thisRow) await attachTagsAndLinks([thisRow], readable);
+  if (thisRow) await attachTagsAndLinks([thisRow], readable, viewer);
 
   const resolvePath = (target: string): string | null => {
     const clean = (parseWikilinkText(target)?.path ?? target).trim();

@@ -141,3 +141,49 @@ it('honors an inner reference definition before interpreting the outer brackets 
   expect(link?.href).toBe('https://example.com/inner');
   expect(line?.textContent).toBe('[x](outer.md)');
 });
+
+it('keeps a shared edit-mode table link active without starting a cell edit', () => {
+  const doc = 'Intro\n\n| Resources |\n| --- |\n| [Guide](mapped.md#part) |\n| [Website](https://example.com/) |\n| [[Other\\|More]] |\n| [Reference][target] |\n\n[target]: mapped.md#ref';
+  const { view, navigate } = mount(doc, 'guest');
+  const link = view.contentDOM.querySelector<HTMLAnchorElement>('td a[href]');
+  expect(link?.getAttribute('href')).toBe('/share/guest/p/MAPPED#part');
+  link!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  expect(view.contentDOM.querySelector('.cm-md-cellinput')).toBeNull();
+  link!.click();
+  expect(navigate).toHaveBeenCalledWith('/share/guest/p/MAPPED#part');
+  expect(view.contentDOM.querySelector('a[href="https://example.com/"]')?.getAttribute('rel')).toContain('noopener');
+  expect(view.contentDOM.querySelector('td a[href="/share/guest/p/OTHER"]')?.textContent).toBe('More');
+  const reference = () => view.contentDOM.querySelector<HTMLAnchorElement>('td a[href$="#ref"]');
+  expect(reference()?.getAttribute('href')).toBe('/share/guest/p/MAPPED#ref');
+  const start = view.state.doc.toString().lastIndexOf('mapped.md#ref');
+  view.dispatch({ changes: { from: start, to: start + 'mapped.md#ref'.length, insert: 'https://example.com/new#ref' } });
+  expect(reference()?.getAttribute('href')).toBe('https://example.com/new#ref');
+  const wikiCell = view.contentDOM.querySelector('td a[href="/share/guest/p/OTHER"]')!.closest('td')!;
+  wikiCell.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  expect(wikiCell.querySelector<HTMLTextAreaElement>('.cm-md-cellinput')?.value).toBe('[[Other|More]]');
+  expect(view.state.doc.toString()).toContain('[[Other\\|More]]');
+});
+
+it('scrolls to a heading or block in the shared document from a table link', () => {
+  const doc = [
+    'Intro', '', '| Links |', '| --- |', '| [[#Section]] |', '| [[#^sample]] |', '| [Go](#section) |',
+    '', '## Section', '', 'Target paragraph ^sample',
+  ].join('\n');
+  const { view, navigate } = mount(doc, 'guest');
+  const links = view.contentDOM.querySelectorAll<HTMLAnchorElement>('td a[href]');
+  expect(Array.from(links, anchor => anchor.getAttribute('href'))).toEqual(['#section', '#^sample', '#section']);
+  const scroll = vi.spyOn(EditorView, 'scrollIntoView');
+  const offsets = [doc.indexOf('## Section'), doc.indexOf('Target paragraph'), doc.indexOf('## Section')];
+  for (const [i, link] of links.entries()) {
+    for (const event of [
+      new MouseEvent('click', { bubbles: true, cancelable: true }),
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+    ]) {
+      scroll.mockClear();
+      link.dispatchEvent(event);
+      expect(scroll).toHaveBeenCalledWith(offsets[i], { y: 'start', yMargin: 24 });
+      expect(event.defaultPrevented).toBe(true);
+    }
+  }
+  expect(navigate).not.toHaveBeenCalled();
+});

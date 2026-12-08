@@ -299,9 +299,9 @@ Link previews in Slack and Microsoft Teams ([setup](CHAT-PREVIEWS.md)).
     on a document in a native space; in a vault `status` is an ordinary property). A `base` code block inside a document is read-only; to edit cells
     open the base page itself. The visual editor keeps unchanged parts of the file
     byte for byte, but a filter it cannot express as a rule stays a raw
-    expression you edit as text, and formulas have no autocomplete yet. A share
-    link shows a note instead of a base, because a base exposes page
-    properties. A public site shows a base to anyone: its visitors get the
+    expression you edit as text, and formulas have no autocomplete yet. A shared
+    `.base` page shows a read-only view over pages granted by the link.
+    A `base` block inside a shared document shows a note. A public site shows a base to anyone: its visitors get the
     values the view shows (its columns, groups, summaries and card covers), so
     leave out of a public base any property that is not meant for them. Its
     filters, formulas, sorting and grouping still read every property of the

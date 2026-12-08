@@ -33,7 +33,7 @@ export interface WikilinkRef {
  *  - `ready`: `resolve` answers (undefined: the index has no row for this very
  *    link - the text is newer than the index);
  *  - `pending`: the answer is on its way;
- *  - `unavailable`: nothing can answer here (a share link, a history preview),
+ *  - `unavailable`: the link index is unavailable (for example, in a history preview),
  *    so a wikilink is drawn as its text.
  */
 export type WikilinkContext =
@@ -47,7 +47,7 @@ export type WikilinkContext =
        */
       resolveAttachment?: (path: string) => string | undefined;
       /** undefined when ordinary URL handling applies; null for an unavailable mapped destination. */
-      resolveMappedMarkdown?: (path: string) => { space: string; id: string } | null | undefined;
+      resolveMappedMarkdown?: (path: string) => { space?: string; id: string } | null | undefined;
     }
   | { status: 'pending' }
   | { status: 'unavailable' };
@@ -86,14 +86,15 @@ export function attachmentLookupFromLinks(links: readonly PageLinkRef[]): (path:
 }
 
 /** Looks the page's wikilinks up in its typed links. */
-export function wikilinkContextFromLinks(links: readonly PageLinkRef[]): WikilinkContext {
+export function wikilinkContextFromLinks(links: readonly PageLinkRef[], shared = false): WikilinkContext {
   const resolveAttachment = attachmentLookupFromLinks(links);
-  const markdown = new Map<string, { space: string; id: string } | null>();
+  const markdown = new Map<string, { space?: string; id: string } | null>();
   const exact = new Map<string, PageLinkRef>();
   const anyFragment = new Map<string, PageLinkRef>();
   for (const link of links) {
-    if (link.syntax === 'md' && link.mappedMarkdown) {
-      const target = link.targetSpace && link.targetPageId ? { space: link.targetSpace, id: link.targetPageId } : null;
+    const sharedLink = shared && link.kind === 'page' && ['md', 'reference', 'html'].includes(link.syntax);
+    if (sharedLink || (link.syntax === 'md' && link.mappedMarkdown)) {
+      const target = (sharedLink || link.targetSpace) && link.targetPageId ? { space: link.targetSpace, id: link.targetPageId } : null;
       markdown.set(decoded(link.linkPath), target);
     }
     if (link.syntax !== 'wikilink' && link.syntax !== 'embed') continue;
@@ -136,7 +137,6 @@ const cache = new Map<string, readonly PageLinkRef[]>();
 const inflight = new Map<string, Promise<readonly PageLinkRef[]>>();
 
 function urlFor(pageId: string, publicSpace: string | undefined, shareToken?: string): string {
-  // A share link has no session: its own read-only route answers with the file links of the page only.
   if (shareToken) return `/api/share/${encodeURIComponent(shareToken)}/links?page=${encodeURIComponent(pageId)}`;
   return publicSpace
     ? `/api/public/spaces/${encodeURIComponent(publicSpace)}/pages/${encodeURIComponent(pageId)}/links`

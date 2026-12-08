@@ -27,10 +27,15 @@ export interface BaseEmbedProps {
   plainLinks?: boolean;
   /** 'publicBlock': the ```base block `source` of the public page `pageId`; 'publicPage': the public `.base` page `pageId` (no `source`). */
   run?: 'preview' | 'publicBlock' | 'publicPage';
+  shareToken?: string;
   blog?: boolean;
 }
 
-function runView(run: BaseEmbedProps['run'], space: string, source: string, pageId: string | undefined, window: { view?: string; limit: number }) {
+async function runView(run: BaseEmbedProps['run'], space: string, source: string, pageId: string | undefined, window: { view?: string; limit: number }, shareToken?: string) {
+  if (shareToken !== undefined) {
+    if (!pageId) throw new Error('A shared base requires a page id');
+    return api.sharedBasePage(shareToken, pageId, window);
+  }
   if (run === 'publicPage' && pageId) return api.publicBasePage(space, pageId, window);
   if (run === 'publicBlock' && pageId) return api.publicBaseBlock(space, pageId, { source, ...window });
   return api.previewBase(space, { source, pageId, ...window });
@@ -38,9 +43,9 @@ function runView(run: BaseEmbedProps['run'], space: string, source: string, page
 
 const EMBED_ROWS = 50;
 
-export default function BaseEmbed({ source, space, pageId, pageHref, plainLinks, blog, run = 'preview' }: BaseEmbedProps) {
+export default function BaseEmbed({ source, space, pageId, pageHref, plainLinks, shareToken, blog, run = 'preview' }: BaseEmbedProps) {
   const { t } = useTranslation('bases');
-  const maxRows = run === 'preview' ? Infinity : BASE_DEFAULT_LIMIT;
+  const maxRows = run === 'preview' && !shareToken ? Infinity : BASE_DEFAULT_LIMIT;
   const [view, setView] = useState<string | undefined>(undefined);
   const [limit, setLimit] = useState(EMBED_ROWS);
   // Plain fetch, not react-query: the live editor mounts this in its own React root, outside the app's providers.
@@ -48,15 +53,15 @@ export default function BaseEmbed({ source, space, pageId, pageHref, plainLinks,
   useEffect(() => {
     let cancelled = false;
     setState((prev) => ({ ...prev, loading: true, failed: false }));
-    runView(run, space, source, pageId, { view, limit }).then(
+    runView(run, space, source, pageId, { view, limit }, shareToken).then(
       (data) => !cancelled && setState({ data, loading: false, failed: false }),
       () => !cancelled && setState((prev) => ({ ...prev, loading: false, failed: true })),
     );
     return () => {
       cancelled = true;
     };
-  }, [run, space, pageId, source, view, limit]);
-  const data = blog && (state.loading || state.failed) ? undefined : state.data;
+  }, [run, space, pageId, source, view, limit, shareToken]);
+  const data = (blog || shareToken) && (state.loading || state.failed) ? undefined : state.data;
   const query = { isLoading: state.loading && !data, isError: state.failed };
   const href: PageHref = pageHref ?? ((id) => `/s/${space}/p/${id}`);
   return (

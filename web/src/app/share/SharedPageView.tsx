@@ -1,9 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Eye, Pencil } from 'lucide-react';
 import { officeFormat, type SharedPagePayload, type SubtreeNode } from '@shared/contracts';
+import { sharedPageHref } from '@shared/shareLinks';
 import { api, ApiError } from '../api';
 import { useDocumentTitle } from '../hooks';
 import { Markdown } from '../../markdown';
@@ -18,6 +19,8 @@ import { CanvasPane, spaceFileUrl } from '../../canvas';
 import { ArtifactView } from '../../artifact/ArtifactView';
 import { FOLIO_PRODUCT_URL } from '../public/publicSite';
 import '../i18n/register';
+
+const BaseEmbed = lazy(() => import('../../bases/BaseEmbed'));
 
 /**
  * R23 tail: the `?page=<childId>` variant of GET /api/share/:token. Plain
@@ -112,6 +115,7 @@ export function SharedPageView() {
       rootTitle={rootTitle ?? t('share.public.navRoot')}
       nodes={data.children}
       currentId={data.page.id}
+      asGuest={asGuest}
     />
   ) : null;
 
@@ -192,7 +196,7 @@ export function SharedPageView() {
                 {error instanceof ApiError && error.status === 404 ? t('share.public.invalid') : t('share.public.loadFailed')}
               </div>
             )}
-            {data && <SharedPageBody payload={data} token={token!} headerActions={headerActions} docReadOnly={docReadOnly} />}
+            {data && <SharedPageBody payload={data} token={token!} headerActions={headerActions} docReadOnly={docReadOnly} asGuest={asGuest} />}
           </div>
         </div>
       </div>
@@ -383,12 +387,13 @@ function ShareViewerBanner({ payload, previewAccess }: { payload: SharedPagePayl
  * <Link> under /share/:token, so navigating stays inside the share and
  * never needs (or leaks) an app session.
  */
-function ShareNavTree({ token, rootPageId, rootTitle, nodes, currentId }: {
+function ShareNavTree({ token, rootPageId, rootTitle, nodes, currentId, asGuest }: {
   token: string;
   rootPageId: string;
   rootTitle: string;
   nodes: SubtreeNode[];
   currentId: string;
+  asGuest: boolean;
 }) {
   const { t } = useTranslation('app');
 
@@ -396,7 +401,7 @@ function ShareNavTree({ token, rootPageId, rootTitle, nodes, currentId }: {
     const active = id === currentId;
     return (
       <Link
-        to={id === rootPageId ? `/share/${token}` : `/share/${token}/p/${id}`}
+        to={sharedPageHref(token, id === rootPageId ? undefined : id, asGuest)}
         aria-current={active ? 'page' : undefined}
         className={`block truncate rounded-md px-2 py-1 text-sm ${
           active
@@ -430,11 +435,12 @@ function ShareNavTree({ token, rootPageId, rootTitle, nodes, currentId }: {
   );
 }
 
-function SharedPageBody({ payload, token, headerActions, docReadOnly }: {
+function SharedPageBody({ payload, token, headerActions, docReadOnly, asGuest }: {
   payload: SharedPagePayload;
   token: string;
   headerActions: HTMLElement | null;
   docReadOnly: boolean;
+  asGuest: boolean;
 }) {
   const { mode, page } = payload;
   // R23 tail: a page other than the token's own. The server already forces
@@ -479,8 +485,15 @@ function SharedPageBody({ payload, token, headerActions, docReadOnly }: {
   }
 
   if (page.kind === 'base') {
-    // A base lists pages and their properties under the reader's own access — there is no reader behind a share link.
-    return <div className="p-8 text-sm text-neutral-500 dark:text-neutral-400">{page.title}</div>;
+    return (
+      <div className="mx-auto w-full max-w-5xl px-6 py-8">
+        <h1 className="mb-4 text-2xl font-semibold text-neutral-900 dark:text-neutral-100">{page.title}</h1>
+        <Suspense fallback={null}>
+          <BaseEmbed key={`${token}:${page.id}`} source="" space={page.space} pageId={page.id}
+            shareToken={token} pageHref={(id) => sharedPageHref(token, id, asGuest)} />
+        </Suspense>
+      </div>
+    );
   }
 
   if (page.kind === 'artifact' && page.artifact) {

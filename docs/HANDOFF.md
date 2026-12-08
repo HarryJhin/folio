@@ -633,7 +633,7 @@ PostgreSQL, not in Git.
   MCP code; `publicMayReadFile` decides files (a file is public only if a
   public page uses it). A restriction is inherited, so the children of a
   locked page are not public either.
-- **Bases.** `answerPublicBase` in `server/bases/routes.ts` runs a base as
+- **Bases.** `answerGuestBase` in `server/bases/routes.ts` runs a base as
   the public viewer (`{ kind: 'public' }` in `accessSql.ts`): rows, link
   resolution, backlinks and `this` all come from the public set, every row
   has `canEdit: false`, and a call returns at most `BASE_DEFAULT_LIMIT` rows.
@@ -647,7 +647,11 @@ PostgreSQL, not in Git.
   so a block in a JSX component whose body is indented as a whole, and which
   the cut splits, does not match: that block shows "Could not load the base". `BaseEmbed`
   takes `run: 'publicBlock' | 'publicPage'` on a site, gets no editing, and
-  stops "Show more" at `BASE_DEFAULT_LIMIT`; a share link still shows a note.
+  stops "Show more" at `BASE_DEFAULT_LIMIT`. On a share link, a stored
+  `.base` page uses `GET /api/share/:token/pages/:id/base`. The server runs
+  the view over the current IDs from `resolveShareScope`. A block inside a
+  shared document still shows a note. The share's `/links` endpoint returns
+  scoped page targets for links in document text and Markdown tables.
 - **Series.** `publicSeries` in `server/publicSeries.ts` gives a document
   on a public site the rows of its parent page's base. Only the public page
   route (`GET .../pages/:id`) adds it to the `PageDoc` (`publicSeries`), so
@@ -658,7 +662,7 @@ PostgreSQL, not in Git.
   visitor sees shows as a folder in the tree, so its pages have no series,
   even when a page further up lists them. The parent's
   base is the `.base` page itself or the first ```base block of a document,
-  read from the live text when a room is open. `answerPublicBase` runs it, so
+  read from the live text when a room is open. `answerGuestBase` runs it, so
   the rows are public pages in the order of the first view, at most
   `BASE_DEFAULT_LIMIT`. There is no series when the page is not among the
   rows, there are fewer than two, or the parent cannot be read (a broken

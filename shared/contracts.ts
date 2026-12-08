@@ -2275,7 +2275,13 @@ export const spaceExportSettingsSchema = z.object({
 }).optional();
 export type SpaceExportSettings = z.infer<typeof spaceExportSettingsSchema>;
 
-/** GET /api/share/:token — public (no session). */
+/**
+ * GET /api/share/:token — public (no session).
+ * GET /api/share/:token/pages/:id/base?view=&offset=&limit= returns a read-only BaseQueryResponse
+ * for a stored base in the share, evaluated over the pages this token currently grants.
+ * GET /api/share/:token/links?page=:id returns PublicPageLinks for the shared document.
+ * Page targets carry an id only when the same token can open them.
+ */
 export interface SharedPagePayload {
   mode: ShareLinkMode;
   page: PageDoc;      // markdown for a doc, svg for a board

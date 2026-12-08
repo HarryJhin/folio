@@ -42,6 +42,10 @@ function definitions(doc: DocText, tree: Tree): Map<string, ReferenceDefinition>
   return found;
 }
 
+export function documentReferenceDefinitions(doc: DocText, tree: Tree): string {
+  return Array.from(definitions(doc, tree).values(), definition => definition.markdown).join('\n');
+}
+
 export function indirectLink(doc: DocText, tree: Tree, node: SyntaxNode): IndirectLink | undefined {
   const marks = node.getChildren('LinkMark');
   if (marks.length !== 2) return undefined;

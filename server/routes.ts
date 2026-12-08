@@ -51,7 +51,6 @@ import type {
   ShareLinkInfo,
   SharedPagePayload,
   PublicPageLinks,
-  PageLinkRef,
   SpaceInfo,
   SpaceWithVaultNote,
   SpaceRole,
@@ -125,6 +124,8 @@ import { clearTemplateDescription, setTemplateDescription } from './templateMeta
 import { findTrashItemId, recordPageChange, snapshotPageChange } from './pageChanges.js';
 import * as bootScan from './bootScan.js';
 import { isGitHubConnectEnabled } from './auth/githubConnect.js';
+import { attachmentUrl } from '../shared/attachmentUrls.js';
+import { answerGuestBase, windowParams } from './bases/routes.js';
 import { parseBaseConfig } from '../shared/bases/parse.js';
 
 /**
@@ -2037,28 +2038,34 @@ export function registerPublicShareRoutes(app: FastifyInstance): void {
     return payload;
   });
 
-  /**
-   * The FILE links of a shared page (`![[diagram.png]]` found in `attachments/`, `![[spec.pdf]]`), for the reading view
-   * and the live editor of a guest: what was written -> where the file is. Nothing else leaves: no page link, no id, no
-   * line context, and only a file the share itself may read (the same decision as GET /files/...?share=), so a by-name
-   * target outside the share's scope stays as written (and 403s as before). The page is the token's own or, with
-   * includeChildren, a member of its collected set - any other id is the same 404 as an unknown token.
-   */
+  app.get('/api/share/:token/pages/:id/base', async (request, reply) => {
+    const { token, id } = request.params as { token: string; id: string };
+    reply.header('X-Robots-Tag', 'noindex').header('Cache-Control', 'private, no-store');
+    const scope = await resolveShareScope(token);
+    if (!scope?.collected.ids.has(id)) throw notFound('share link');
+    const entry = await storage.getEntry(id);
+    if (entry?.kind !== 'base' || entry.space !== scope.root.space) throw notFound('share link');
+    const { text } = await storage.readBaseRaw(id);
+    const result = await answerGuestBase({ kind: 'share', pageIds: scope.collected.ids, space: entry.space }, text, id, windowParams(request.query));
+    const prefix = `/files/${encodeURIComponent(entry.space)}/`;
+    for (const row of result.rows) {
+      if (!row.cover?.startsWith(prefix)) continue;
+      const file = decodeURIComponent(row.cover.slice(prefix.length));
+      if (await shareMayReadFile(scope, entry.space, file)) row.cover = attachmentUrl(row.cover, { space: entry.space, shareToken: token });
+      else delete row.cover;
+    }
+    return result;
+  });
+
   app.get('/api/share/:token/links', async (request, reply): Promise<PublicPageLinks> => {
     const { token } = request.params as { token: string };
+    reply.header('X-Robots-Tag', 'noindex').header('Cache-Control', 'private, no-store');
     const scope = await resolveShareScope(token);
     if (!scope) throw notFound('share link');
-    reply.header('X-Robots-Tag', 'noindex');
     const pageId = queryString(request.query, 'page') || scope.root.id;
     if (!scope.collected.ids.has(pageId)) throw notFound('share link');
-    const all = await indexRead.getPageLinks(pageId, { kind: 'user', userId: '00000000-0000-0000-0000-000000000000', isInstanceAdmin: true });
-    const links: PageLinkRef[] = [];
-    for (const link of all) {
-      const isFile = link.kind === 'asset' || (link.kind === 'page' && !/\.mdx?$/i.test(link.targetPath) && /\.[a-z0-9]+$/i.test(link.targetPath));
-      if (!isFile || !link.targetPath) continue;
-      if (!(await shareMayReadFile(scope, scope.root.space, link.targetPath))) continue;
-      links.push({ ...link, kind: 'asset', targetPageId: null, fragment: null, fragmentKind: null, fragmentResolved: null, displayText: null, context: '' });
-    }
+    const space = scope.root.space;
+    const links = await indexRead.getSharedPageLinks(pageId, space, scope.collected.ids, path => shareMayReadFile(scope, space, path));
     return { links };
   });
 

@@ -140,6 +140,34 @@ describe('<Markdown> wikilinks', () => {
     expect(document.querySelector('.folio-wikilink--static')?.textContent).toBe('Note');
   });
 
+  it('opens shared document and table links within the guest preview', async () => {
+    const copied = location.origin + '/s/eng/p/P1';
+    const links = [
+      link({ syntax: 'md', linkPath: '../Note.md', kind: 'page', targetPageId: 'P1' }),
+      link({ syntax: 'reference', linkPath: copied, kind: 'page', targetPageId: 'P1' }),
+      ...hostLinks,
+    ];
+    const requests = stubFetch(url => url === '/api/share/tok/links?page=HOST' ? { body: { links } } : undefined);
+    const markdown = [
+      '[[Note#Part two|Read more]]', '',
+      '| Resources |', '| --- |', '| [**Guide**](../Note.md#start) |', '| [Copied][ref] |',
+      '| [Website](https://example.com/) |', '', '[ref]: ' + copied + '#start',
+    ].join('\n');
+    renderPage({ markdown, shareToken: 'tok', shareLinksPageId: 'HOST', pageId: undefined }, '/share/tok?as=guest');
+    const target = '/share/tok/p/P1?as=guest';
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Guide' }).getAttribute('href')).toBe(target + '#start'));
+    expect(screen.getByRole('link', { name: 'Copied' }).getAttribute('href')).toBe(target + '#start');
+    expect(screen.getByRole('link', { name: 'Read more' }).getAttribute('href')).toBe(target + '#part-two');
+    expect(screen.getByRole('link', { name: 'Website' }).getAttribute('href')).toBe('https://example.com/');
+    const label = screen.getByText('Guide');
+    expect(label.closest('td')).toBeTruthy();
+    expect(fireEvent.click(label, { metaKey: true })).toBe(true);
+    expect(screen.getByTestId('location').textContent).toBe('/share/tok');
+    fireEvent.click(label);
+    expect(screen.getByTestId('location').textContent).toBe('/share/tok/p/P1#start');
+    expect(requests.mock.calls.map(([url]) => url)).toEqual(['/api/share/tok/links?page=HOST']);
+  });
+
   it('uses the anonymous links route on a public site', async () => {
     const fetchMock = stubFetch((url) =>
       url === '/api/public/spaces/eng/pages/HOST/links' ? { body: { links: [link({ linkPath: 'Note', syntax: 'wikilink', kind: 'page', targetPageId: 'P1' })] } } : undefined,

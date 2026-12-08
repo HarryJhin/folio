@@ -1,3 +1,4 @@
+import { sharedPageHref } from '@shared/shareLinks';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
@@ -43,6 +44,7 @@ export interface RenderOptions {
   pagePath: string;
   /** Round 8: forwarded to rehypeRelativeLinks — see its own doc comment. */
   shareToken?: string;
+  shareAsGuest?: boolean;
   pageId?: string;
   /**
    * Round 15: display name for a known `@handle`, undefined for anything
@@ -169,6 +171,8 @@ export function renderMarkdownToHtml(
   noteCursor: NoteIdCursor = createNoteIdCursor(),
   todoCursor: TodoCursor = createTodoCursor(),
 ): string {
+  const { shareToken, shareAsGuest } = options;
+  const pageUrl = shareToken ? (id: string) => sharedPageHref(shareToken, id, shareAsGuest) : options.pageUrl;
   const file = unified()
     .use(remarkParse)
     .use(remarkGfm)
@@ -192,11 +196,11 @@ export function renderMarkdownToHtml(
     .use(rehypeOfmLinks, {
       space: options.space,
       wikilinks: options.wikilinks ?? WIKILINKS_UNAVAILABLE,
-      pageUrl: options.pageUrl ?? ((pageId: string, targetSpace = options.space) => `/s/${encodeURIComponent(targetSpace)}/p/${encodeURIComponent(pageId)}`),
+      pageUrl: pageUrl ?? ((pageId: string, targetSpace = options.space) => `/s/${encodeURIComponent(targetSpace)}/p/${encodeURIComponent(pageId)}`),
       embeds: options.embedsEnabled ?? false,
       tagsClickable: options.tagsClickable ?? false,
     })
-    .use(rehypeRelativeLinks, { ...options, wikilinks: options.wikilinks })
+    .use(rehypeRelativeLinks, { ...options, pageUrl })
     .use(rehypeTableExtensions)
     .use(rehypeCellLists)
     .use(rehypeWrapTables, tableIndexCursor)

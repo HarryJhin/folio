@@ -86,7 +86,9 @@ import {
 import { bgClass } from '../markdown/tableSyntax';
 import { emojiFavouritesFacet } from './emoji-complete';
 import { linkOverSelectionEdit, pastedUrl } from './format';
-import { pageContextFacet } from './live-preview';
+import { pageContextFacet, type PageContext } from './live-preview';
+import { renderMarkdownToHtml } from '../markdown/pipeline';
+import { followEditorDocumentLink } from './document-links';
 import { openFieldLinkPopover } from './link-popover';
 import { knownPageLink, pageRefOf, resolvePageLink } from './paste-page-link';
 import { attachFieldFormatting, formatForEvent } from './format-toolbar';
@@ -221,13 +223,16 @@ export class TableWidget extends WidgetType {
   constructor(
     readonly source: string,
     readonly lang: string,
+    readonly shareContext?: PageContext,
+    readonly references = '',
   ) {
     super();
   }
 
-  eq(other: TableWidget): boolean {
+  eq(other: WidgetType): boolean {
     // The grid renders translated button labels, so language is part of identity.
-    return other.source === this.source && other.lang === this.lang;
+    return other instanceof TableWidget && other.source === this.source && other.lang === this.lang
+      && other.shareContext === this.shareContext && other.references === this.references;
   }
 
   get estimatedHeight(): number {
@@ -239,6 +244,17 @@ export class TableWidget extends WidgetType {
     wrap.className = 'cm-md-block cm-md-table-widget';
     wrap.contentEditable = 'false';
     render(wrap, view, this.source);
+    if (this.shareContext) {
+      updateSharedCellLinks(wrap, this.shareContext, this.references);
+      const followLink = (event: MouseEvent | KeyboardEvent) => {
+        if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+        if ('key' in event ? event.key !== 'Enter' : event.button !== 0) return;
+        const anchor = (event.target as Element).closest<HTMLAnchorElement>('.cm-md-cell-text a[href]');
+        if (anchor && followEditorDocumentLink(anchor, view)) event.preventDefault();
+      };
+      wrap.addEventListener('click', followLink);
+      wrap.addEventListener('keydown', followLink);
+    }
     return wrap;
   }
 
@@ -247,8 +263,9 @@ export class TableWidget extends WidgetType {
    * lets Tab move to the next cell across a commit: the element survives the
    * document change and picks the pending focus back up without a flicker.
    */
-  updateDOM(dom: HTMLElement, view: EditorView): boolean {
-    render(dom, view, this.source);
+  updateDOM(dom: HTMLElement, view: EditorView, previous?: WidgetType): boolean {
+    if (!(previous instanceof TableWidget) || previous.source !== this.source || previous.lang !== this.lang) render(dom, view, this.source);
+    if (this.shareContext) updateSharedCellLinks(dom, this.shareContext, this.references);
     return true;
   }
 
@@ -1656,6 +1673,22 @@ interface CellChrome {
   selected: boolean;
 }
 
+function updateSharedCellLinks(wrap: HTMLElement, context: PageContext, references: string): void {
+  const labels = Array.from(wrap.querySelectorAll<HTMLElement>('.cm-md-cell-text[data-link-source]'));
+  if (!labels.length) return;
+  const rows = labels.map(label => [label.dataset.linkSource!]);
+  const source = serializeGfmTable({ header: [''], align: [null], rows });
+  const template = document.createElement('template');
+  template.innerHTML = renderMarkdownToHtml(source + '\n\n' + references, { ...context, origin: window.location.origin });
+  const rendered = template.content.querySelector('table')?.tBodies[0]?.rows;
+  if (rendered?.length !== labels.length) return;
+  for (const anchor of template.content.querySelectorAll<HTMLAnchorElement>('a')) {
+    anchor.classList.add('cm-md-link');
+    if (anchor.hasAttribute('data-folio-link') && !anchor.hasAttribute('data-folio-file')) anchor.removeAttribute('href');
+  }
+  labels.forEach((label, i) => label.replaceChildren(...rendered[i].cells[0].childNodes));
+}
+
 function prepareCell(
   cell: HTMLTableCellElement,
   view: EditorView,
@@ -1681,6 +1714,7 @@ function prepareCell(
   content.className = 'cm-md-cell';
   renderCell(content, raw, row, col, (line) =>
     applyEdit(view, wrap, (table) => setCell(table, row, col, toggleCellTask(raw, line))),
+    Boolean(view.state.facet(pageContextFacet).shareToken),
   );
   cell.appendChild(content);
 
@@ -1689,7 +1723,7 @@ function prepareCell(
     // The open rich editor owns its native caret and selection. Preventing a
     // nested press here would pin the caret to the point where the cell first
     // opened.
-    if (target.closest('.cm-md-cellinput')) return;
+    if (target.closest('.cm-md-cellinput, a[href]')) return;
     if (target.closest('button') || target.closest('input')) return;
     // Still prevented for the secondary button: without it the browser drops a
     // caret into the widget's position and CodeMirror unfolds the whole grid
@@ -1734,7 +1768,7 @@ function prepareCell(
 
   cell.addEventListener('dblclick', (event) => {
     const target = event.target as HTMLElement;
-    if (target.closest('button') || target.closest('input')) return;
+    if (target.closest('button, input, a[href]')) return;
     // An open cell keeps the browser's own double-click — a WORD, the way any
     // text field does. It used to select the whole cell instead (the owner,
     // 24.09.2026: "the whole line gets selected, selecting one word is impossible"),
@@ -1768,6 +1802,7 @@ function renderCell(
   row: number,
   col: number,
   onToggleTask: (line: number) => void,
+  shared = false,
 ): void {
   if (!raw) {
     if (row === HEADER_ROW) {
@@ -1837,6 +1872,7 @@ function renderCell(
 
     const text = document.createElement('span');
     text.className = 'cm-md-cell-text';
+    if (shared && /\[|<a\s|https?:\/\//i.test(parsed.text)) text.dataset.linkSource = parsed.text;
     renderInline(text, parsed.text);
     line.appendChild(text);
 

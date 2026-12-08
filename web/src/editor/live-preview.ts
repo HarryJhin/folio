@@ -34,6 +34,7 @@ import { PagetreeWidget } from './pagetree-widget';
 import { BaseFenceWidget } from './base-widget';
 import { MermaidWidget } from './mermaid-widgets';
 import { resolveAssetSrc } from './paths';
+import { documentReferenceDefinitions } from './reference-links';
 import { TableWidget, tableCellRescue } from './table-widget';
 import { StatusWidget } from './status-widget';
 import { BulletWidget, CalloutLabelWidget, ImageWidget, TaskCheckboxWidget } from './widgets';
@@ -49,6 +50,7 @@ export interface PageContext {
    * Asset URLs need it appended or /files answers 401 — see resolveAssetSrc.
    */
   shareToken?: string;
+  shareAsGuest?: boolean;
   mountMarkdown?: MountMarkdown;
   navigate?: (url: string) => void;
   wikilinks?: WikilinkContext;
@@ -107,7 +109,7 @@ function block(widget: WidgetType): Decoration {
   return Decoration.replace({ widget: new BlockSlotWidget(widget), block: true });
 }
 
-function blockDecoration(spec: BlockSpec, ctx: PageContext, lang: string): Range<Decoration> {
+function blockDecoration(spec: BlockSpec, ctx: PageContext, lang: string, references: string): Range<Decoration> {
   switch (spec.kind) {
     case 'rendered-markdown': {
       const widget = new MarkdownWidget(spec.source, spec.inline, ctx.mountMarkdown!);
@@ -116,7 +118,7 @@ function blockDecoration(spec: BlockSpec, ctx: PageContext, lang: string): Range
     case 'mermaid':
       return block(new MermaidWidget(spec.code)).range(spec.from, spec.to);
     case 'table':
-      return block(new TableWidget(spec.source, lang)).range(spec.from, spec.to);
+      return block(new TableWidget(spec.source, lang, ctx.shareToken ? ctx : undefined, references)).range(spec.from, spec.to);
     case 'html': {
       const widget = new HtmlBlockWidget(spec.html, ctx.space, ctx.pagePath, lang);
       return block(widget).range(spec.from, spec.to);
@@ -170,8 +172,10 @@ function buildBlockDecorations(state: EditorState): DecorationSet {
     mdx: isMdxState(state),
     renderMarkdownWidgets: Boolean(ctx.mountMarkdown),
   });
+  const references = ctx.shareToken && specs.some(spec => spec.kind === 'table' && spec.source.includes('['))
+    ? documentReferenceDefinitions(state.doc, syntaxTree(state)) : '';
   return Decoration.set(
-    specs.map((spec) => blockDecoration(spec, ctx, currentLanguage())),
+    specs.map((spec) => blockDecoration(spec, ctx, currentLanguage(), references)),
     true,
   );
 }

@@ -7,11 +7,13 @@ import * as path from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
 import * as fastifyCookieModule from '@fastify/cookie';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { BaseQueryResponse } from '../../shared/bases/types.js';
 import type { PublicPageLinks } from '../../shared/contracts.js';
 import * as authStore from '../auth/store.js';
 import { setUpTestSchema, deleteTestSpace } from '../db/testSchema.js';
 import { HttpError } from '../errors.js';
 import { registerFileRoutes } from '../fileAccess.js';
+import * as pageAccess from '../pageAccess.js';
 import { registerPublicShareRoutes } from '../routes.js';
 import * as shares from '../shares.js';
 import * as storage from '../storage.js';
@@ -37,9 +39,12 @@ describe('share links route (real PG, fastify inject)', () => {
   let userId: string;
   let root: storage.PageIndexEntry;
   let other: storage.PageIndexEntry;
+  let base: storage.PageIndexEntry;
+  let guide: storage.PageIndexEntry;
+  let hidden: storage.PageIndexEntry;
 
-  async function makeToken(pageId = root.id): Promise<{ token: string; id: string }> {
-    const link = await shares.createShareLink(pageId, userId, 'view', 'http://ignored.test', false);
+  async function makeToken(pageId = root.id, includeChildren = false): Promise<{ token: string; id: string }> {
+    const link = await shares.createShareLink(pageId, userId, 'view', 'http://ignored.test', includeChildren);
     return { token: link.url.split('/share/')[1], id: link.id };
   }
   const get = (token: string, pageId?: string) =>
@@ -67,6 +72,43 @@ describe('share links route (real PG, fastify inject)', () => {
     const rootMeta = await storage.createPage({ space, parentPath: '', title: 'Shared', kind: 'doc' });
     await storage.writeDocBody(rootMeta.id, '# Shared\n\n![[diagram.png]]\n\nSee [[Other#Heading]] and ![[missing.png]].\n');
     root = await storage.requireEntry(rootMeta.id);
+    const notes = path.join(storage.getSpaceDir(space), 'shared');
+    await fs.mkdir(notes);
+    await fs.writeFile(path.join(notes, 'List.base'), `filters: marked == true
+views:
+  - type: table
+    name: Notes
+    order: [file.name, file.links, file.backlinks]
+  - type: cards
+    name: Cards
+    image: cover
+`);
+    await fs.writeFile(path.join(notes, 'guide.md'), `---
+marked: true
+unused: Unlisted property
+cover: diagram.png
+---
+# Guide
+
+[[Shared]]
+
+| Name |
+| --- |
+| [Shared page](../shared.md#Shared) |
+| [Open catalog](List.base) |
+| [Another copy][root] |
+
+[root]: /s/${space}/p/${root.id}
+
+[[Other]] and [[hidden]].
+`);
+    await fs.writeFile(path.join(notes, 'hidden.md'), '---\nmarked: true\n---\n# Hidden\n\n[[guide]]\n');
+    await storage.scanSpace(space);
+    base = await storage.requireEntry((await storage.getEntryIdByExactPath(space, 'shared/List.base'))!);
+    guide = await storage.requireEntry((await storage.getEntryIdByExactPath(space, 'shared/guide.md'))!);
+    hidden = await storage.requireEntry((await storage.getEntryIdByExactPath(space, 'shared/hidden.md'))!);
+    await authStore.setMembership(space, user.id, 'admin');
+    await pageAccess.setAccess(user, hidden, 'restricted', []);
     app = await buildApp();
   });
 
@@ -93,6 +135,47 @@ describe('share links route (real PG, fastify inject)', () => {
     const { links } = (await get(token)).json() as PublicPageLinks;
     expect(links.map((l) => l.linkPath)).toEqual(['diagram.png']);
     await shares.revokeShare(id);
+  });
+
+  it('resolves wiki links and Markdown table links only to pages in this share', async () => {
+    const { token } = await makeToken(root.id, true);
+    const response = await get(token, guide.id);
+    expect(response.statusCode).toBe(200);
+    const { links } = response.json() as PublicPageLinks;
+    expect(links.map(({ syntax, linkPath, kind, targetPageId, fragment }) => ({ syntax, linkPath, kind, targetPageId, fragment }))).toEqual([
+      { syntax: 'wikilink', linkPath: 'Shared', kind: 'page', targetPageId: root.id, fragment: null },
+      { syntax: 'md', linkPath: '../shared.md', kind: 'page', targetPageId: root.id, fragment: 'Shared' },
+      { syntax: 'md', linkPath: 'List.base', kind: 'page', targetPageId: base.id, fragment: null },
+      { syntax: 'reference', linkPath: `/s/${space}/p/${root.id}`, kind: 'page', targetPageId: root.id, fragment: null },
+    ]);
+  });
+
+  it('shows a stored base over the current share, including only scoped rows, links, backlinks and covers', async () => {
+    const { token, id } = await makeToken(root.id, true);
+    const url = `/api/share/${token}/pages/${base.id}/base`;
+    const response = await app.inject({ url: url + '?view=Notes&limit=999' });
+    expect(response.statusCode).toBe(200);
+    const body = response.json() as BaseQueryResponse;
+    expect(body.total).toBe(1);
+    expect(body.limit).toBe(200);
+    expect(body.rows.map(row => row.id)).toEqual([guide.id]);
+    expect(body.rows[0].canEdit).toBe(false);
+    expect(body.rows[0].cells['file.name']).toMatchObject({ t: 'link', pageId: guide.id });
+    expect(JSON.stringify(body.rows[0].cells['file.links'])).toContain(root.id);
+    expect(JSON.stringify(body.rows[0].cells['file.backlinks'])).not.toContain(hidden.id);
+    expect(response.body).not.toContain(other.id);
+    expect(response.body).not.toContain(hidden.id);
+    expect(response.body).not.toContain('Unlisted property');
+    const cards = await app.inject({ url: url + '?view=Cards' });
+    expect((cards.json() as BaseQueryResponse).rows[0].cover).toBe(`/files/${space}/attachments/diagram.png?share=${token}`);
+    const alone = await makeToken(base.id);
+    const empty = await app.inject({ url: `/api/share/${alone.token}/pages/${base.id}/base` });
+    expect(empty.statusCode).toBe(200);
+    expect(empty.json().rows).toEqual([]);
+    expect((await app.inject({ url: `/api/share/${alone.token}/pages/${root.id}/base` })).statusCode).toBe(404);
+    expect((await app.inject({ url: `/api/share/${token}/pages/${guide.id}/base` })).statusCode).toBe(404);
+    await shares.revokeShare(id);
+    expect((await app.inject({ url })).statusCode).toBe(404);
   });
 
   it('does not grant a file only another, unshared page references', async () => {

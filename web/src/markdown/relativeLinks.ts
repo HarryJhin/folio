@@ -1,6 +1,7 @@
 import { attachmentUrl, type AttachmentContext } from '@shared/attachmentUrls';
 import { visit } from 'unist-util-visit';
 import type { Root, Element } from 'hast';
+import { parseFolioLink } from './folioLinks';
 import type { WikilinkContext } from './wikilinks';
 import { dirOf, isExternalUrl, isMarkdownPath, isPageLinkPath, resolveRelativePath, splitFragment } from './resolvePath';
 
@@ -98,10 +99,12 @@ export function rehypeRelativeLinks(options: RelativeLinksOptions) {
           delete node.properties.href;
           return;
         }
-        const mapped = wikilinks?.status === 'ready' ? wikilinks.resolveMappedMarkdown?.(authored.path) : undefined;
-        if (mapped !== undefined && !isExternalUrl(href)) {
+        const sharedAppLink = shareToken && parseFolioLink(href, options.origin);
+        const lookupPath = sharedAppLink ? href.split('#')[0] : authored.path;
+        const mapped = wikilinks?.status === 'ready' ? wikilinks.resolveMappedMarkdown?.(lookupPath) : undefined;
+        if ((mapped !== undefined && !isExternalUrl(href)) || sharedAppLink) {
           if (mapped) {
-            const url = pageUrl?.(mapped.id, mapped.space) ?? `/s/${encodeURIComponent(mapped.space)}/p/${encodeURIComponent(mapped.id)}`;
+            const url = pageUrl?.(mapped.id, mapped.space) ?? `/s/${encodeURIComponent(mapped.space ?? space)}/p/${encodeURIComponent(mapped.id)}`;
             node.properties.href = url + authored.hash;
             node.properties.dataFolioNav = url + authored.hash;
           } else {

@@ -43,14 +43,16 @@ export function documentLinkDecoration(view: EditorView, from: number, to: numbe
   return mark?.range(from, to) ?? null;
 }
 
-function activate(anchor: HTMLAnchorElement, view: EditorView) {
+export function followEditorDocumentLink(anchor: HTMLAnchorElement, view: EditorView): boolean {
   const { space, shareToken, navigate, offerWikilink } = view.state.facet(pageContextFacet);
   if (!navigate) return false;
   if (followWikilink(anchor, hash => scrollToDocumentFragment(view, hash), name => offerWikilink?.(name))) return true;
   if (followPageLink(anchor, { space, shareToken, navigate, showHint: message => showToast(view, message) })) return true;
-  if (anchor.getAttribute('href')?.startsWith('#')) {
-    if (scrollToDocumentFragment(view, anchor.hash)) return true;
-  }
+  return Boolean(anchor.getAttribute('href')?.startsWith('#') && scrollToDocumentFragment(view, anchor.hash));
+}
+
+function activate(anchor: HTMLAnchorElement, view: EditorView) {
+  if (followEditorDocumentLink(anchor, view)) return true;
   const destination = document.createElement('a');
   destination.href = anchor.href;
   destination.target = anchor.target;
@@ -62,7 +64,7 @@ function activate(anchor: HTMLAnchorElement, view: EditorView) {
 export const documentLinkEvents = Prec.highest(EditorView.domEventHandlers({
   click(event, view) {
     const anchor = (event.target as Element | null)?.closest<HTMLAnchorElement>('a.cm-folio-document-link[href]');
-    if (!anchor || event.button !== 0) return false;
+    if (!anchor || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey) return false;
     const selection = view.dom.ownerDocument.getSelection();
     if (event.shiftKey || !view.state.selection.main.empty || (selection && !selection.isCollapsed)) return true;
     return activate(anchor, view);

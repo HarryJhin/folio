@@ -2,6 +2,10 @@
 
 Changes integrated into the `custom` branch, dated by source commit. Since 2026-11-28 the branch builds on upstream `main` at `726bf53`, six commits after Folio 0.4.6. The first entries cover the fork from `726bf53` through `8b196e0`. [Compare the two revisions](https://github.com/HarryJhin/folio/compare/726bf539b7ef592ec84947916f09a278261df482...8b196e0da096b1fa2e5fa962465e839464ca4319).
 
+## Unreleased
+
+- Shared base pages display their saved views over the pages included in the link. Readers can follow page links in the results, document text and Markdown tables within the same share.
+
 ## 2026-12-05
 
 - In the blog space, a document that holds a base block and has no date is public as a listing page, so the home and category pages need no ID list: `FOLIO_BLOG_INDEX_IDS` is no longer read. `published: false` hides such a page, as does front matter the blog cannot use: an unreadable block, a `published` that is not a boolean, or an invalid `date` or `slug`. Such a document with a valid date is an article, with a publication date and an article address.

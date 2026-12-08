@@ -290,6 +290,7 @@ export function PageEditor({
                 pagePath={pagePath}
                 pageId={pageId}
                 shareToken={shareToken}
+                shareLinksPageId={shareToken ? pageId : undefined}
               />
             ) : (
               <p className="folio-editor__hint">{t(unavailableOffline ? 'unavailableOffline' : 'loadingPage')}</p>
@@ -476,6 +477,7 @@ function CodeMirrorHost({ session, synced, space, pagePath, pageId, title, canRe
   }, [shareToken]);
   const navigate = useNavigate();
   const location = useLocation();
+  const shareAsGuest = Boolean(shareToken && new URLSearchParams(location.search).get('as') === 'guest');
   const { id: routeId, pageId: sharedPageId } = useParams();
   const targetId = routeId ?? sharedPageId;
   const hash = (targetId && targetId !== pageId) || /^\/compare\/?$/i.test(location.pathname) ? '' : location.hash;
@@ -517,7 +519,7 @@ function CodeMirrorHost({ session, synced, space, pagePath, pageId, title, canRe
           underTitle ? pageSlot(underTitle, 'under-title') : [],
           footer ? pageSlot(footer, 'footer') : [],
           editorServicesFacet.of(services),
-          previewCompartment.of(livePreviewConfig(true, { space, pagePath, pageId, shareToken, mountMarkdown, navigate, wikilinks: WIKILINKS_PENDING, offerWikilink: setMissingName })),
+          previewCompartment.of(livePreviewConfig(true, { space, pagePath, pageId, shareToken, shareAsGuest, mountMarkdown, navigate, wikilinks: WIKILINKS_PENDING, offerWikilink: setMissingName })),
           emojiCompartment.of(emojiFavouritesFacet.of(emojiFavourites)),
           commentHighlights,
           keymap.of(yUndoManagerKeymap),
@@ -579,18 +581,18 @@ function CodeMirrorHost({ session, synced, space, pagePath, pageId, title, canRe
   }, [emojiFavourites, emojiCompartment]);
 
   // Images the index resolved by name (`![](x.png)` -> `Attachments/x.png`): the page's typed links, asked once per page
-  // (a share link asks its own route, which answers with file links only).
+  // (a share link asks its own route).
   const [wikilinks, setWikilinks] = useState<WikilinkContext>(WIKILINKS_PENDING);
   const attachment = wikilinks.status === 'ready' ? wikilinks.resolveAttachment : undefined;
   useEffect(() => {
     setWikilinks(WIKILINKS_PENDING);
     if (!pageId) return;
     let cancelled = false;
-    const known = cachedPageLinks(pageId, undefined, shareToken);
+    const known = !shareToken && cachedPageLinks(pageId);
     if (known) setWikilinks(wikilinkContextFromLinks(known));
     fetchPageLinks(pageId, undefined, shareToken).then(
       (links) => {
-        if (!cancelled) setWikilinks(wikilinkContextFromLinks(links));
+        if (!cancelled) setWikilinks(wikilinkContextFromLinks(links, Boolean(shareToken)));
       },
       () => {
         if (!cancelled && !known) setWikilinks(WIKILINKS_UNAVAILABLE);
@@ -603,9 +605,9 @@ function CodeMirrorHost({ session, synced, space, pagePath, pageId, title, canRe
 
   useEffect(() => {
     viewRef.current?.dispatch({
-      effects: previewCompartment.reconfigure(livePreviewConfig(true, { space, pagePath, pageId, shareToken, attachment, mountMarkdown, navigate, wikilinks, offerWikilink: setMissingName })),
+      effects: previewCompartment.reconfigure(livePreviewConfig(true, { space, pagePath, pageId, shareToken, shareAsGuest, attachment, mountMarkdown, navigate, wikilinks, offerWikilink: setMissingName })),
     });
-  }, [session, space, pagePath, pageId, shareToken, attachment, mountMarkdown, navigate, wikilinks, previewCompartment]);
+  }, [session, space, pagePath, pageId, shareToken, shareAsGuest, attachment, mountMarkdown, navigate, wikilinks, previewCompartment]);
 
   const scrolled = useRef<{ view: EditorView; hash: string } | null>(null);
   useEffect(() => {

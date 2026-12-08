@@ -33,7 +33,7 @@ import { baseFenceSources } from '../shared/markdownFences.js';
 import { isMdxPagePath } from '../shared/mdxMarkdown.js';
 import { isBlogSpace } from './blogPublishing.js';
 import { recordAudit } from './audit.js';
-import { answerPublicBase, publicBaseBlockBodySchema, windowParams } from './bases/routes.js';
+import { answerGuestBase, publicBaseBlockBodySchema, windowParams } from './bases/routes.js';
 import * as session from './auth/session.js';
 import { assertNoDemoPublicHostnames, isDemoMode } from './demo.js';
 import { buildEmbed, parseEmbedDepth } from './embed.js';
@@ -160,13 +160,13 @@ export function registerPublicSiteRoutes(app: FastifyInstance): void {
     return graph.getSpaceGraph(site.slug, { kind: 'public', space: site.slug }, options, graph.clampGraphLimit(q?.limit));
   });
 
-  // A public `.base` page: its view, run over the public pages only (bases/routes.ts answerPublicBase).
+  // A public `.base` page: its view, run over the public pages only (bases/routes.ts answerGuestBase).
   app.get('/api/public/spaces/:slug/pages/:id/base', async (request): Promise<BaseQueryResponse> => {
     const site = await requirePublicSpace(request);
     const entry = await requirePublicPage(request, site);
     if (entry.kind !== 'base') throw notFound('page');
     const { text } = await storage.readBaseRaw(entry.id);
-    return answerPublicBase(site.slug, text, entry.id, windowParams(request.query));
+    return answerGuestBase({ kind: 'public', space: site.slug }, text, entry.id, windowParams(request.query));
   });
 
   // A ```base block of a public page (a document, or a text card of a canvas). Answered only when the page holds that
@@ -181,7 +181,7 @@ export function registerPublicSiteRoutes(app: FastifyInstance): void {
         ? baseFenceSources(doc.markdown, isMdxPagePath(doc.path))
         : (doc.canvas?.document?.nodes ?? []).flatMap((node) => (node.type === 'text' ? baseFenceSources(node.text) : []));
     if (!blocks.includes(body.source)) throw notFound('base block');
-    return answerPublicBase(site.slug, body.source, entry.id, body);
+    return answerGuestBase({ kind: 'public', space: site.slug }, body.source, entry.id, body);
   });
 
   // .../pages/:id/export.(md|pdf|docx) - opt-in per space, throttled per IP.

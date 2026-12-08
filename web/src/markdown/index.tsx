@@ -67,7 +67,7 @@ export interface MarkdownProps {
    * calling it.
    */
   shareToken?: string;
-  /** With `shareToken`: the shared page's id, to ask the share's own route for the page's file links (by-name images and files). Not a `pageId`: no backlinks or page tree for a guest. */
+  /** With `shareToken`: the shared page's id for resolving page and file links within the share. Not a `pageId`: no backlinks or page tree for a guest. */
   shareLinksPageId?: string;
   /**
    * Set by the public site (a published space read by anonymous visitors, app/public/).
@@ -116,7 +116,7 @@ function useWikilinkContext(pageId: string | undefined, publicSpace: string | un
     let cancelled = false;
     fetchPageLinks(pageId, publicSpace, shareToken).then(
       (links) => {
-        if (!cancelled) setAnswer({ key, context: wikilinkContextFromLinks(links) });
+        if (!cancelled) setAnswer({ key, context: wikilinkContextFromLinks(links, Boolean(shareToken)) });
       },
       () => {
         if (!cancelled) setAnswer({ key, context: WIKILINKS_UNAVAILABLE });
@@ -127,8 +127,8 @@ function useWikilinkContext(pageId: string | undefined, publicSpace: string | un
   return useMemo(() => {
     if (!active || !pageId) return WIKILINKS_UNAVAILABLE;
     if (answer?.key === key) return answer.context;
-    const cached = !blog && cachedPageLinks(pageId, publicSpace, shareToken);
-    return cached ? wikilinkContextFromLinks(cached) : WIKILINKS_PENDING;
+    const cached = !blog && !shareToken && cachedPageLinks(pageId, publicSpace, shareToken);
+    return cached ? wikilinkContextFromLinks(cached, Boolean(shareToken)) : WIKILINKS_PENDING;
   }, [active, pageId, key, answer, publicSpace, shareToken, blog]);
 }
 
@@ -192,7 +192,8 @@ export function Markdown({ markdown, live = false, space, pagePath, pageId, shar
   // Obsidian wikilinks: resolved through the page's metadata (wikilinks.ts); `wikilinkRetry` re-asks once or twice for a link the index had no row for yet.
   const [wikilinkRetry, setWikilinkRetry] = useState(0);
   // Wiki links, inline Markdown links and reference definitions may all use the page's index.
-  const hasLinks = markdown.includes('[[') || markdown.includes('![') || /\][(\[:]/.test(markdown);
+  const hasLinks = markdown.includes('[[') || markdown.includes('![') || /\][(\[:]/.test(markdown)
+    || Boolean(shareToken && (markdown.includes('/s/') || /<a\s/i.test(markdown)));
   const wikilinks = useWikilinkContext(shareToken ? shareLinksPageId : pageId, publicSite?.space, shareToken, hasLinks, wikilinkRetry, publicSite?.blog);
   // A click on a link to a page that does not exist: what it would create.
   const [missingName, setMissingName] = useState<string | null>(null);
@@ -254,14 +255,15 @@ export function Markdown({ markdown, live = false, space, pagePath, pageId, shar
   }, [ownPageId]);
 
   const renderer = useMemo(() => new ReadingDocument(live, isEmbedded ? pageId : undefined), [live, isEmbedded, space, pageId, pagePath]);
+  const shareAsGuest = Boolean(shareToken && new URLSearchParams(location.search).get('as') === 'guest');
   const renderOptions = useMemo<RenderOptions>(() => ({
-    space, pagePath, shareToken, pageId: shareLinksPageId ?? pageId,
+    space, pagePath, shareToken, shareAsGuest, pageId: shareLinksPageId ?? pageId,
     mentionLookup: handle => mentionName(space, handle),
     origin: typeof window !== 'undefined' ? window.location.origin : undefined,
     publicSite, wikilinks, pageUrl: publicSite?.pageUrl, embedsEnabled: !shareToken,
     tagsClickable: !shareToken && !publicSite, embedded: isEmbedded,
   }), [
-    space, pagePath, shareToken, shareLinksPageId, pageId, publicSite, wikilinks,
+    space, pagePath, shareToken, shareAsGuest, shareLinksPageId, pageId, publicSite, wikilinks,
     isEmbedded, mentionsVersion, linksVersion, i18n.language,
   ]);
   const rendered = useMemo(() => renderer.render(markdown, isMdxPagePath(pagePath), renderOptions), [renderer, markdown, pagePath, renderOptions]);
@@ -284,13 +286,13 @@ export function Markdown({ markdown, live = false, space, pagePath, pageId, shar
   useEffect(() => {
     const root = containerRef.current;
     if (isEmbedded || !root || !location.hash) return;
-    const key = `${pageId ?? ''}${location.hash}`;
+    const key = JSON.stringify([pageId ?? shareLinksPageId, location.hash]);
     if (scrolledFor.current === key) return;
     const target = findAnchor(root, location.hash);
     if (!target) return;
     scrolledFor.current = key;
     target.scrollIntoView?.({ block: 'start' });
-  }, [rendered, location.hash, pageId, isEmbedded]);
+  }, [rendered, location.hash, pageId, shareLinksPageId, isEmbedded]);
 
   function showHint(message: string) {
     clearTimeout(hintTimer.current);
@@ -368,13 +370,14 @@ export function Markdown({ markdown, live = false, space, pagePath, pageId, shar
       return;
     }
 
+    const anchor = target.closest<HTMLAnchorElement>('a');
+    if ((anchor?.dataset.folioNav || anchor?.dataset.wikilinkSelf) && (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) return;
     if (followWikilink(target, hash => {
       if (containerRef.current) findAnchor(containerRef.current, hash)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
     }, setMissingName)) {
       event.preventDefault();
       return;
     }
-    const anchor = target.closest<HTMLAnchorElement>('a');
     if (anchor && followPageLink(anchor, { space, shareToken, publicSite, navigate, showHint })) {
       event.preventDefault();
     }

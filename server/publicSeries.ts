@@ -1,7 +1,7 @@
 import type { PageDoc } from '../shared/contracts.js';
 import { baseFenceSources } from '../shared/markdownFences.js';
 import { isMdxPagePath } from '../shared/mdxMarkdown.js';
-import { answerPublicBase } from './bases/routes.js';
+import { answerGuestBase } from './bases/routes.js';
 import * as collab from './collab.js';
 import { folderPageIds, readableTreePages, treeFolder } from './graph.js';
 import * as storage from './storage.js';
@@ -35,7 +35,7 @@ async function seriesOf(entry: PageIndexEntry, space: string): Promise<PageDoc['
   if (!parent) return undefined;
   const source = await baseSource(parent);
   if (!source) return undefined;
-  const result = await answerPublicBase(space, source, parent.id, {});
+  const result = await answerGuestBase({ kind: 'public', space }, source, parent.id, {});
   if (result.error || result.rows.length < 2 || !result.rows.some((row) => row.id === entry.id)) return undefined;
   return {
     parent: { id: parent.id, title: parent.title },

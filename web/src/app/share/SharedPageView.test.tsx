@@ -15,6 +15,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import i18next from 'i18next';
+import type { BaseQueryResponse } from '@shared/bases/types';
 import type { SharedPagePayload } from '@shared/contracts';
 import { ApiError, api } from '../api';
 
@@ -77,7 +78,7 @@ function docPayload(overrides: Partial<SharedPagePayload['page']>, extra: Partia
 const WITH_TREE: Partial<SharedPagePayload> = { children: CHILDREN, rootPageId: 'root1' };
 
 /** Routes fetch by full URL — the same stub-fetch idiom as PageTree.test.tsx, keyed per endpoint. */
-function stubFetchByUrl(payloads: Record<string, SharedPagePayload>) {
+function stubFetchByUrl(payloads: Record<string, SharedPagePayload | BaseQueryResponse>) {
   const fetchMock = vi.fn((input: unknown) => {
     const url = String(input);
     const payload = payloads[url];
@@ -120,6 +121,30 @@ describe('SharedPageView file readers', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/files/sp/files/Cost%20%26%20date.xlsx?share=t1', {
       credentials: 'omit', cache: 'no-store',
     }));
+  });
+});
+
+describe('shared bases', () => {
+  it('opens a stored base and follows its result in the same guest preview', async () => {
+    const base = docPayload({ id: 'catalog', kind: 'base', title: 'Catalog', path: 'Catalog.base' });
+    const target = docPayload({ id: 'chapter', markdown: 'Inside the chapter' });
+    const fetchMock = stubFetchByUrl({
+      '/api/share/t1': base,
+      '/api/share/t1/pages/catalog/base?limit=50': {
+        view: 'Contents', views: [{ name: 'Contents', type: 'table', supported: true }], layout: 'table',
+        columns: [{ id: 'file.name', label: 'Name', source: 'file', editable: false }],
+        rows: [{ id: 'chapter', path: 'chapter.md', title: 'Chapter', kind: 'doc', canEdit: false,
+          cells: { 'file.name': { t: 'link', v: 'Read chapter', pageId: 'chapter' } } }],
+        total: 1, offset: 0, limit: 50, warnings: [], truncated: false,
+      },
+      '/api/share/t1?page=chapter': target,
+    });
+    renderShare('/share/t1?as=guest');
+    const link = await screen.findByRole('link', { name: 'Read chapter' });
+    expect(link.getAttribute('href')).toBe('/share/t1/p/chapter?as=guest');
+    expect(fetchMock).toHaveBeenCalledWith('/api/share/t1/pages/catalog/base?limit=50', { credentials: 'omit' });
+    fireEvent.click(link);
+    expect((await screen.findByTestId('markdown-body')).textContent).toBe('Inside the chapter');
   });
 });
 

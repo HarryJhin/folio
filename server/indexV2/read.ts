@@ -120,17 +120,11 @@ interface LinkRow {
   target_visible: boolean;
 }
 
-/**
- * The typed outbound links of a page, for what `viewer` may read (the route checks the page itself). A target the
- * viewer cannot read is reported like a missing one — kind 'unresolved', no id, no fragment check, the path as
- * written. Used by GET /api/pages/:id/meta (inside PageMetadata) and by the public site's /links route, which
- * sends ONLY this.
- */
-export async function getPageLinks(pageId: string, viewer: PageViewer): Promise<PageLinkRef[]> {
+async function readLinkRows(pageId: string, viewer: PageViewer): Promise<LinkRow[]> {
   const linkParams: unknown[] = [pageId];
   // A link target is "seen" by the same rules as any page, templates included (a link to one is a real link).
   const targetVisible = visiblePagesSql('t', viewer, linkParams);
-  const linkRows = await query<LinkRow>(
+  return query<LinkRow>(
     `SELECT l.target_path, l.link_path, l.target_page_id, l.syntax, l.kind, l.fragment, l.fragment_kind, l.fragment_resolved,
             l.display_text, l.line, l.context,
             (t.id IS NOT NULL AND ${targetVisible}) AS target_visible
@@ -140,25 +134,57 @@ export async function getPageLinks(pageId: string, viewer: PageViewer): Promise<
       ORDER BY l.line, l.id`,
     linkParams,
   );
-  const links: PageLinkRef[] = linkRows.map((l) => {
-    const hidden = l.kind === 'page' && !l.target_visible;
-    return {
-      // The path as written is not a leak, even for a target the caller cannot read; the reading view matches wikilinks by it.
-      linkPath: l.link_path,
-      // A hidden app link (`/s/<space>/p/<id>`) was resolved BY ID: its target_path is the closed page's path, which
-      // the link as written does not say — report the route as written instead.
-      targetPath: hidden ? (isWikiSyntax(l.syntax) ? unresolvedWikiPath(l.link_path) : APP_LINK_SHAPE.test(l.link_path) ? l.link_path : l.target_path) : l.target_path,
-      targetPageId: hidden ? null : l.target_page_id,
-      syntax: l.syntax,
-      kind: hidden ? 'unresolved' : l.kind,
-      fragment: l.fragment,
-      fragmentKind: l.fragment_kind,
-      fragmentResolved: hidden ? null : l.fragment_resolved,
-      displayText: l.display_text,
-      line: l.line,
-      context: l.context,
-    };
-  });
+}
+
+function pageLinkRef(l: LinkRow): PageLinkRef {
+  const hidden = l.kind === 'page' && !l.target_visible;
+  return {
+    // The path as written is not a leak, even for a target the caller cannot read; the reading view matches wikilinks by it.
+    linkPath: l.link_path,
+    // A hidden app link (`/s/<space>/p/<id>`) was resolved BY ID: its target_path is the closed page's path, which
+    // the link as written does not say — report the route as written instead.
+    targetPath: hidden ? (isWikiSyntax(l.syntax) ? unresolvedWikiPath(l.link_path) : APP_LINK_SHAPE.test(l.link_path) ? l.link_path : l.target_path) : l.target_path,
+    targetPageId: hidden ? null : l.target_page_id,
+    syntax: l.syntax,
+    kind: hidden ? 'unresolved' : l.kind,
+    fragment: l.fragment,
+    fragmentKind: l.fragment_kind,
+    fragmentResolved: hidden ? null : l.fragment_resolved,
+    displayText: l.display_text,
+    line: l.line,
+    context: l.context,
+  };
+}
+
+/**
+ * The typed outbound links of a page, for what `viewer` may read (the route checks the page itself). A target the
+ * viewer cannot read is reported like a missing one — kind 'unresolved', no id, no fragment check, the path as
+ * written. Used by GET /api/pages/:id/meta (inside PageMetadata) and by the public site's /links route, which
+ * sends ONLY this.
+ */
+export async function getPageLinks(pageId: string, viewer: PageViewer): Promise<PageLinkRef[]> {
+  return (await readLinkRows(pageId, viewer)).map(pageLinkRef);
+}
+
+export async function getSharedPageLinks(
+  pageId: string,
+  space: string,
+  pageIds: ReadonlySet<string>,
+  mayReadFile: (path: string) => Promise<boolean>,
+): Promise<PageLinkRef[]> {
+  const rows = await readLinkRows(pageId, { kind: 'share', pageIds });
+  const links: PageLinkRef[] = [];
+  for (const row of rows) {
+    const filePage = row.kind === 'page' && !/\.mdx?$/i.test(row.target_path) && /\.[a-z0-9]+$/i.test(row.target_path);
+    if (row.kind === 'page' && row.target_visible && !(filePage && (row.syntax === 'image' || row.syntax === 'embed'))) {
+      links.push({ ...pageLinkRef(row), targetSpace: space, displayText: null, context: '' });
+    } else if ((row.kind === 'asset' || filePage) && row.target_path && await mayReadFile(row.target_path)) {
+      links.push({
+        ...pageLinkRef(row), kind: 'asset', targetPath: row.target_path, targetPageId: null,
+        fragment: null, fragmentKind: null, fragmentResolved: null, displayText: null, context: '',
+      });
+    }
+  }
   return links;
 }
 

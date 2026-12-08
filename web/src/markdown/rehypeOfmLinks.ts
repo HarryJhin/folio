@@ -73,8 +73,10 @@ export function rehypeOfmLinks({ wikilinks, pageUrl, embeds, tagsClickable }: Of
       if (isLink && path === '') {
         // `[[#Heading]]`: this very page.
         const hash = fragmentHash(fragment);
-        if (hash) node.properties.dataWikilinkSelf = hash;
-        else asText(node, 'span', 'folio-wikilink--static');
+        if (hash) {
+          node.properties.href = hash;
+          node.properties.dataWikilinkSelf = hash;
+        } else asText(node, 'span', 'folio-wikilink--static');
         return;
       }
       if (isEmbed && !embeds) {
