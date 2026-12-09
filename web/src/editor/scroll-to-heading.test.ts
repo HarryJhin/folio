@@ -138,9 +138,10 @@ describe('the mounted editor view', () => {
 
 
 describe('document URL fragments', () => {
-  const markdown = '# Title\n\n## North Wing\n\nFirst line\nsecond line ^South-1\n\n`hidden ^ignored`';
+  const markdown = '# Title\n\n## North Wing\n\nFirst line\nsecond line ^South-1\n\n`hidden ^ignored`\n\n## C# & Go (2.0)\n\n## ?!';
   it.each([
     ['#north-wing', '## North Wing'], ['#user-content-north-wing', '## North Wing'], ['#%5Esouth-1', 'First line'],
+    ['#North%20Wing', '## North Wing'], ['#C%23%20%26%20Go%20(2.0)', '## C# & Go (2.0)'],
   ])('scrolls to %s without moving the selection or taking focus', (hash, text) => {
     const stub = stubView(markdown);
     expect(scrollToDocumentFragment(stub.view, hash)).toBe(true);
@@ -153,6 +154,7 @@ describe('document URL fragments', () => {
     const stub = stubView(markdown);
     expect(scrollToDocumentFragment(stub.view, '#^ignored')).toBe(false);
     expect(scrollToDocumentFragment(stub.view, '#%zz')).toBe(false);
+    expect(scrollToDocumentFragment(stub.view, '#...')).toBe(false);
     expect(stub.dispatched).toEqual([]);
   });
 });

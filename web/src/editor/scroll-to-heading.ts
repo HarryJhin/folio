@@ -17,6 +17,7 @@ import { EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { stripFrontmatter } from '../markdown/frontmatter';
 import { HEADING_ID_PREFIX, parseHeadings } from '../markdown/headings';
+import { slugify } from '../markdown/slugify';
 
 export interface HeadingPosition {
   slug: string;
@@ -54,7 +55,8 @@ export function scrollToDocumentFragment(view: EditorView, hash: string): boolea
     const tree = parsed.length === doc.length ? parsed : markdownLanguage.parser.parse(doc.toString());
     pos = ofmBlockPosition(doc, tree, id.slice(1));
   } else {
-    pos = headingPositions(doc.toString()).find(heading => heading.slug === id)?.pos;
+    const slug = slugify(id);
+    if (slug) pos = headingPositions(doc.toString()).find(heading => heading.slug === slug)?.pos;
   }
   if (pos === undefined) return false;
   view.dispatch({ effects: EditorView.scrollIntoView(pos, { y: 'start', yMargin: 24 }) });

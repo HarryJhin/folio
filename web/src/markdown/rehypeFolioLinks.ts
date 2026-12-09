@@ -68,6 +68,9 @@ function pointAt(node: Element, url: string): void {
   node.properties.dataFolioNav = url;
 }
 
+/** The row and the heading a page address names (`?row=…#part`): neither is in the route that `folioLinkNavPath` or the index gives. */
+const QUERY_AND_HASH = /[?#].*$/s;
+
 /** Public-site flavour of the rewrite — see FolioPageLinksOptions.publicSite. */
 function rewritePublicSiteLink(
   node: Element,
@@ -80,7 +83,7 @@ function rewritePublicSiteLink(
   const ref = parseFolioLink(href, origin) ?? (instanceOrigin && instanceOrigin !== origin ? parseFolioLink(href, instanceOrigin) : null);
   if (!ref) return;
   if (ref.space === site.space && ref.kind === 'page') {
-    pointAt(node, site.pageUrl(ref.id));
+    pointAt(node, site.pageUrl(ref.id) + (/#.*$/s.exec(href)?.[0] ?? ''));
     return;
   }
   if (ref.space === site.space && ref.kind === 'space') {
@@ -91,7 +94,7 @@ function rewritePublicSiteLink(
   // instance decides what an anonymous visitor may see there. On a site served from
   // another host the root-relative route would not exist, so point at the instance.
   if (instanceOrigin && instanceOrigin !== origin) {
-    node.properties.href = `${instanceOrigin}${folioLinkNavPath(ref)}`;
+    node.properties.href = `${instanceOrigin}${folioLinkNavPath(ref)}${QUERY_AND_HASH.exec(href)?.[0] ?? ''}`;
     node.properties.target = '_blank';
     node.properties.rel = ['noopener', 'noreferrer'];
   }
@@ -122,8 +125,7 @@ export function rehypeFolioPageLinks({
 
       const entry = resolve(ref);
       if (entry) {
-        node.properties.href = entry.navPath;
-        node.properties.dataFolioNav = entry.navPath;
+        pointAt(node, entry.navPath + (QUERY_AND_HASH.exec(href)?.[0] ?? ''));
         const children: ElementContent[] = entry.icon
           ? [{ type: 'text', value: `${entry.icon} ${entry.title}` }]
           : [{ type: 'text', value: entry.title }];

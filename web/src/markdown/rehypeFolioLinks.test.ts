@@ -102,4 +102,19 @@ describe('rehypeFolioPageLinks', () => {
     expect(requested).toBe(false);
     expect(el.properties.href).toBe(URL_STR);
   });
+
+  it('keeps the section an address names when it rewrites the link', () => {
+    const navPath = '/s/team-sales/p/01M320X0C31RCCZN6HYD6YQ7J0';
+    const resolved = anchor(`${URL_STR}?row=r1#Next%20steps`);
+    rehypeFolioPageLinks({ origin: ORIGIN, resolve: () => ({ title: 'Roadmap Q4', navPath }) })(treeWith(resolved));
+    expect(resolved.properties.href).toBe(`${navPath}?row=r1#Next%20steps`);
+    expect(resolved.properties.dataFolioNav).toBe(`${navPath}?row=r1#Next%20steps`);
+
+    const publicSite = { space: 'team-sales', pageUrl: (id: string) => `/p/${id}`, homeUrl: '/', instanceUrl: ORIGIN };
+    const own = anchor(`${URL_STR}#Next%20steps`);
+    const other = anchor(`${ORIGIN}/s/eng/p/x#Next%20steps`);
+    for (const el of [own, other]) rehypeFolioPageLinks({ origin: 'https://docs.example.com', publicSite })(treeWith(el));
+    expect(own.properties.dataFolioNav).toBe('/p/01M320X0C31RCCZN6HYD6YQ7J0#Next%20steps');
+    expect(other.properties.href).toBe(`${ORIGIN}/s/eng/p/x#Next%20steps`);
+  });
 });
