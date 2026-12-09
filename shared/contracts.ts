@@ -1147,6 +1147,7 @@ export interface RenameTagResult {
  *   words             → websearch_to_tsquery('simple', unaccent(words)) OR title trigram
  *   "exact phrase"    → phrase search
  *   -word             → exclusion
+ *                       (in these three, a Korean, Chinese or Japanese word of two or more characters also matches inside a longer word)
  *   tag:a/b           → page_tags (hierarchy: tag:a also matches a/b)
  *   kind:doc|table|board|form|pdf|office
  *   status:draft|published|archived (Folio's page status; any other value → the front matter `status`, e.g. status:todo)

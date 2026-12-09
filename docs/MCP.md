@@ -208,8 +208,8 @@ Send the page as ONE self-contained document in `html`: no build step and no ser
 
 | Write | Finds |
 |---|---|
-| `words` | pages with all the words in the title or text (a title close to the words also counts, which forgives a typo) |
-| `"exact phrase"` | the words in this order, next to each other |
+| `words` | pages with all the words in the title or text (a title close to the words also counts, which forgives a typo). A word matches as a whole word; a Korean, Chinese or Japanese word of two or more characters is also found inside a longer word |
+| `"exact phrase"` | the words in this order, next to each other; a Korean, Chinese or Japanese phrase may also begin or end inside a longer word |
 | `-word`, `-"phrase"` | pages that do not contain it |
 | `tag:name` | pages with that tag; `tag:a` also finds `a/b`. Several `tag:` must all match |
 | `kind:doc` | one of `doc`, `table`, `board`, `form`, `pdf`, `office`, `canvas`, `base`, `artifact`; `kind:doc,table` means either |
