@@ -839,7 +839,9 @@ it exactly as they read a space with `instance` visibility.
 
 ## 8. Search and navigation
 
-- **Full-text search** across documents and tables.
+- **Full-text search** across documents and tables. A Korean, Chinese or
+  Japanese word of two or more characters is also found inside a longer word:
+  with a particle, in a compound or in text without spaces.
 - **Cmd+K** — quick switch between pages.
 - The space switcher has search and scrolls long lists inside its menu.
 - Recent pages, favorites (a star on a space and on a page), **backlinks**.

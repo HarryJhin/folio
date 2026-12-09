@@ -42,6 +42,8 @@ The graph canvas (`web/src/app/graph/GraphCanvas.tsx`) is shared by the app's gr
 
 Set `FOLIO_DISABLE_ASSISTANT=1` on deployments that provide AI access through external MCP clients and want to turn off the built-in chat. The server reports this setting in `AuthState.assistantDisabled`.
 
+Search matches whole words through `tsv`. A Korean, Chinese or Japanese term of two or more characters is also matched as a substring of `title` and `plain_text` (`insideRun` in `server/search.ts`), because those words carry particles, join into compounds or stand without spaces. Queries with such a term have their own ranking: 1 for a match in the title plus 0.4 times the logarithm of the count in the text, which limits what the length of a page adds. No index serves the substring match. pg_trgm cannot look up the usual two-character Korean word, and pg_bigm is not in the official PostgreSQL image.
+
 The switcher and MCP list every space the viewer can access. Primary and reference lists control their display order. Global document search retains its configured scope and topic priorities. Operators can supply exact wiki link routes for collections split across branches. See [Installation](INSTALL.md#primary-space-navigation).
 
 OIDC token exchange selects the authentication method from the provider's discovery metadata and configured secret. SAML bearer confirmations use the configured ACS address, and SCIM responses honor requested attributes and sub-attributes. See [Installation](INSTALL.md#single-sign-on-openid-connect).

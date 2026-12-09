@@ -92,7 +92,13 @@ what is not there.
    does see them, so after such a move they show up among the space's
    unresolved links.
 6. **Search has no stemming** — a compromise for several languages at once:
-   different forms of a word are different words.
+   different forms of a word are different words. Korean, Chinese and Japanese
+   words of two or more characters are looked for as plain text instead, so
+   they are also found where they are only part of another word. No index
+   serves that: the time grows with the amount of text and the number of words
+   (one word takes about 0.1–0.2 s for 2,400 pages with 10 million characters
+   on one CPU core). A word in another script is not found where a Korean
+   particle follows it without a space.
 7. **Whiteboard reactions live in the board's live state, not in its file.**
    They are saved in the database with the board's real-time snapshot, not in
    the `.excalidraw.svg` file, so they are not in Git history and do not

@@ -37,7 +37,9 @@ import { sqlParam, visiblePagesSql } from './accessSql.js';
  *   words        plainto_tsquery('simple', unaccent(words)) — all words ANDed, exactly as before —
  *                OR a trigram-similar title (the typo net), so a plain-word query behaves as it always did
  *   "phrase"     phraseto_tsquery, ANDed with the words (the title net then only stands in for the words)
- *   -word        NOT (tsv @@ the word / the phrase)
+ *   -word        NOT (what the word or the phrase would match)
+ *   CJK terms    in all three, a Korean, Chinese or Japanese word of two characters or more is also found inside a longer
+ *                word (insideRun below): whole-word matching misses a word with a particle and a word in a compound
  *   tag:a/b      EXISTS page_tags (tag = 'a/b' OR tag LIKE 'a/b/%'), one per tag, so tags AND
  *   kind:/status: equality against a list (OR inside one operator); a page without `status` is 'published'
  *   status:todo  a value outside draft|published|archived (16.10.2026): the front matter `status` as text,
@@ -63,7 +65,7 @@ interface SearchRow {
 
 /** The grammar in one paragraph, for the MCP tool descriptions (docs/AGENT-API.md has the table). */
 export const SEARCH_GRAMMAR_NOTE =
-  'The query takes words (all must match), "an exact phrase", -excluded words and these filters, ANDed together: tag:name (tag:a also matches a/b), kind:doc|table|board|form|pdf|office|canvas|base|artifact, status:draft|published|archived (any other value, e.g. status:todo, matches the front matter status), in:folder/ (path prefix), prop:key=value or prop:key (front matter). A query of filters alone lists the matching pages, most recently changed first.';
+  'The query takes words (all must match, as whole words; a Korean, Chinese or Japanese word of two or more characters is also found inside a longer word), "an exact phrase", -excluded words and these filters, ANDed together: tag:name (tag:a also matches a/b), kind:doc|table|board|form|pdf|office|canvas|base|artifact, status:draft|published|archived (any other value, e.g. status:todo, matches the front matter status), in:folder/ (path prefix), prop:key=value or prop:key (front matter). A query of filters alone lists the matching pages, most recently changed first.';
 
 export const SEARCH_DEFAULT_LIMIT = 50;
 export const SEARCH_MAX_LIMIT = 100;
@@ -93,9 +95,108 @@ const HEADLINE_OPTIONS = `'MaxWords=30, MinWords=10, ShortWord=3, HighlightAll=f
 interface BuiltSearch {
   /** AND-ed conditions on `p` (everything but the ACL and the space). */
   conditions: string[];
-  /** The ts_headline query: the positive (words + phrases) tsquery, or an empty one. */
-  headlineQuery: string;
+  snippet: string;
   orderBy: string;
+}
+
+const CJK = String.raw`[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]`;
+const PUNCTUATION = String.raw`[^\p{L}\p{M}\p{N}]+`;
+const CJK_RE = new RegExp(CJK, 'u');
+const PUNCTUATION_RE = new RegExp(PUNCTUATION, 'u');
+const WORD_BREAK_RE = new RegExp(`^${PUNCTUATION}|${PUNCTUATION}$|(?<=${CJK})${PUNCTUATION}|${PUNCTUATION}(?=${CJK})|(?!(?<=\\p{N}),\\p{N})[^\\p{L}\\p{M}\\p{N}./_-]+`, 'u');
+
+/** A single character is left to the whole-word match: inside longer words it occurs on nearly every page. */
+const isInsideRun = (run: string): boolean => CJK_RE.test(run) && [...run].length > 1;
+
+/** A phrase as its runs of letters and digits. */
+const phraseRuns = (phrase: string): string[] => phrase.split(PUNCTUATION_RE).filter(Boolean);
+
+/** A word split at its punctuation. `1,000`, `2.0`, `a/b` and `a-b` stay whole away from CJK text: their parts would find other numbers and names. */
+const wordRuns = (word: string): string[] => word.split(WORD_BREAK_RE).filter(Boolean);
+
+const trimPunctuation = (word: string): string => word.replace(new RegExp(`^${PUNCTUATION}|${PUNCTUATION}$`, 'gu'), '');
+
+const isFoundInside = (term: string): boolean => phraseRuns(term).some(isInsideRun);
+
+const insideRuns = (runs: string[], params: unknown[]): InsideTerm[] => [...new Set(runs.filter(isInsideRun))].map((run) => insideRun(run, params));
+
+const wordsTsquery = (words: string[], params: unknown[]): string | null =>
+  words.length > 0 ? `plainto_tsquery('simple', unaccent(${sqlParam(params, words.join(' '))}))` : null;
+
+const phrasesTsquery = (phrases: string[], params: unknown[]): string | null =>
+  phrases.length > 0 ? `(${phrases.map((ph) => `phraseto_tsquery('simple', unaccent(${sqlParam(params, ph)}))`).join(' && ')})` : null;
+
+const allOf = (...queries: Array<string | null>): string | null => {
+  const present = queries.filter((q): q is string => q !== null);
+  return present.length > 1 ? `(${present.join(' && ')})` : (present[0] ?? null);
+};
+
+interface InsideTerm {
+  matches: string;
+  rank: string;
+  /** Where the page text first holds the term; NULL when it does not. */
+  position: string;
+}
+
+const isCased = (text: string): boolean => text.toLowerCase() !== text.toUpperCase();
+
+const columnSql = (column: 'title' | 'plain_text', cased: boolean): string => (cased ? `lower(coalesce(p.${column}, ''))` : `coalesce(p.${column}, '')`);
+
+/**
+ * A word looked for as a substring of the title and the text. No index serves this: PostgreSQL reads the text of every
+ * candidate page, and pg_trgm would not help with the usual two-character Korean word. The rank uses ts_rank_cd's
+ * default weights (title 1, text 0.4). The logarithm of the count limits what the length of a page adds.
+ */
+function insideRun(run: string, params: unknown[]): InsideTerm {
+  const cased = isCased(run);
+  const needle = `${sqlParam(params, cased ? run.toLowerCase() : run)}::text`;
+  const title = columnSql('title', cased);
+  const text = columnSql('plain_text', cased);
+  return {
+    matches: `(strpos(${title}, ${needle}) > 0 OR strpos(${text}, ${needle}) > 0)`,
+    rank: `(strpos(${title}, ${needle}) > 0)::int + 0.4 * ln(1 + (length(${text}) - length(replace(${text}, ${needle}, '')))::float8 / length(${needle}))`,
+    position: `NULLIF(strpos(${text}, ${needle}), 0)`,
+  };
+}
+
+/** A term also matches as a whole (`tsquery`), so that it finds at least what the whole-word match finds. */
+const orWhole = (conditions: string[], tsquery: string): string => `((${conditions.join(' AND ')}) OR coalesce(p.tsv @@ ${tsquery}, false))`;
+
+/** Every run of the word. A run left to the whole-word match may also stand in the page as part of the word as it is written (a path, for one). */
+function insideWord(word: string, params: unknown[]): InsideTerm {
+  const runs = wordRuns(word);
+  const inside = insideRuns(runs, params);
+  const whole = wordsTsquery(runs.filter((run) => !isInsideRun(run)), params);
+  return {
+    matches: orWhole([...inside.map((t) => t.matches), ...(whole ? [`(coalesce(p.tsv @@ ${whole}, false) OR ${insideRun(trimPunctuation(word), params).matches})`] : [])], wordsTsquery([word], params)!),
+    rank: inside.map((t) => t.rank).join(' + '),
+    position: `coalesce(${inside.map((t) => t.position).join(', ')})`,
+  };
+}
+
+/** The words of a phrase with only spaces and punctuation between them; the first and the last may be part of a longer word. */
+function insidePhrase(phrase: string, params: unknown[]): InsideTerm {
+  const runs = phraseRuns(phrase);
+  const inside = insideRuns(runs, params);
+  const cased = isCased(phrase);
+  const pattern = `${sqlParam(params, runs.map((run) => (cased ? run.toLowerCase() : run)).join('[[:space:][:punct:]]+'))}::text`;
+  const title = columnSql('title', cased);
+  const text = columnSql('plain_text', cased);
+  return {
+    matches: orWhole([...inside.map((t) => t.matches), `(${title} ~ ${pattern} OR ${text} ~ ${pattern})`], phrasesTsquery([phrase], params)!),
+    rank: inside.map((t) => t.rank).join(' + '),
+    position: `NULLIF(strpos(${text}, substring(${text} from ${pattern})), 0)`,
+  };
+}
+
+/** Short enough for the match to stay in view where the search dialog cuts the excerpt to one line on a phone. */
+const EXCERPT_BEFORE = 20;
+const EXCERPT_AFTER = 180;
+
+/** The text around position `at`, starting at a whole word when there is a space to start after. */
+function excerptSql(at: string): string {
+  const before = `substr(p.plain_text, ${at} - ${EXCERPT_BEFORE}, ${EXCERPT_BEFORE})`;
+  return `CASE WHEN ${at} > ${EXCERPT_BEFORE + 1} THEN regexp_replace(${before}, '^\\S*\\s+', '') ELSE ${before} END || substr(p.plain_text, ${at}, ${EXCERPT_AFTER})`;
 }
 
 /** `lower(...)` comparison helpers for `prop:` — `k` and `v` are `$n::text` placeholders. */
@@ -123,21 +224,26 @@ function propCondition(prop: { key: string; value?: string }, params: unknown[])
 function buildSearch(ast: SearchQueryAst, params: unknown[], publicReader: boolean): BuiltSearch {
   const conditions: string[] = [];
 
-  const wordsText = ast.words.join(' ');
-  const wordsParam = ast.words.length > 0 ? sqlParam(params, wordsText) : null;
-  const tsWords = wordsParam ? `plainto_tsquery('simple', unaccent(${wordsParam}))` : null;
-  const tsPhrases = ast.phrases.length > 0 ? ast.phrases.map((ph) => `phraseto_tsquery('simple', unaccent(${sqlParam(params, ph)}))`).join(' && ') : null;
-  const positive = tsWords && tsPhrases ? `(${tsWords} && ${tsPhrases})` : (tsWords ?? (tsPhrases ? `(${tsPhrases})` : null));
+  const wordsParam = ast.words.length > 0 ? sqlParam(params, ast.words.join(' ')) : null;
+  const positive = allOf(wordsTsquery(ast.words, params), phrasesTsquery(ast.phrases, params));
 
-  if (positive) {
-    if (wordsParam && !tsPhrases) conditions.push(`(p.tsv @@ ${positive} OR p.title % ${wordsParam})`);
-    else if (wordsParam && tsPhrases) conditions.push(`(p.tsv @@ ${positive} OR (p.title % ${wordsParam} AND p.tsv @@ (${tsPhrases})))`);
-    else conditions.push(`p.tsv @@ ${positive}`);
+  const wholeWords = wordsTsquery(ast.words.filter((w) => !isFoundInside(w)), params);
+  const wholePhrases = phrasesTsquery(ast.phrases.filter((ph) => !isFoundInside(ph)), params);
+  const insideWords = ast.words.filter(isFoundInside).map((w) => insideWord(w, params));
+  const insidePhrases = ast.phrases.filter(isFoundInside).map((ph) => insidePhrase(ph, params));
+  const inside = [...insideWords, ...insidePhrases];
+
+  if (wordsParam) {
+    const matches = [...(wholeWords ? [`p.tsv @@ ${wholeWords}`] : []), ...insideWords.map((t) => t.matches)];
+    conditions.push(`((${matches.join(' AND ')}) OR p.title % ${wordsParam})`);
   }
+  if (wholePhrases) conditions.push(`p.tsv @@ ${wholePhrases}`);
+  conditions.push(...insidePhrases.map((t) => t.matches));
 
-  if (ast.excluded.length > 0) {
-    const excluded = ast.excluded.map((e) => `${/\s/.test(e) ? 'phraseto_tsquery' : 'plainto_tsquery'}('simple', unaccent(${sqlParam(params, e)}))`);
-    conditions.push(`NOT coalesce(p.tsv @@ (${excluded.join(' || ')}), false)`);
+  for (const e of ast.excluded) {
+    const isPhrase = /\s/.test(e);
+    if (isFoundInside(e)) conditions.push(`NOT ${(isPhrase ? insidePhrase : insideWord)(e, params).matches}`);
+    else conditions.push(`NOT coalesce(p.tsv @@ ${(isPhrase ? phrasesTsquery : wordsTsquery)([e], params)}, false)`);
   }
 
   for (const tag of ast.tags) {
@@ -162,10 +268,20 @@ function buildSearch(ast: SearchQueryAst, params: unknown[], publicReader: boole
   if (ast.pathPrefixes.length > 0) conditions.push(`p.path LIKE ANY(${sqlParam(params, ast.pathPrefixes.map((prefix) => `${escapeLike(prefix)}%`))}::text[])`);
   if (!publicReader) for (const prop of ast.props) conditions.push(propCondition(prop, params));
 
-  const rank = [positive ? `ts_rank_cd(p.tsv, ${positive})` : null, wordsParam ? `similarity(p.title, ${wordsParam})` : null].filter(Boolean).join(' + ');
+  const whole = allOf(wholeWords, wholePhrases);
+  const wholeRank = whole && `ts_rank_cd(p.tsv, ${whole})`;
+  const rank = [
+    inside.length > 0 && wholeRank ? `ln(1 + ${wholeRank})` : wholeRank,
+    ...inside.map((t) => t.rank),
+    wordsParam && `similarity(p.title, ${wordsParam})`,
+  ].filter(Boolean).join(' + ');
+
+  // ts_headline finds whole words only. Where the text ('b' in tsv) does not hold the query as whole words, show the text around an inside match.
+  const headline = `ts_headline('simple', coalesce(NULLIF(p.plain_text, ''), p.title), ${positive ?? `''::tsquery`}, ${HEADLINE_OPTIONS})`;
+  const at = `coalesce(${inside.map((t) => t.position).join(', ')})`;
   return {
     conditions,
-    headlineQuery: positive ?? `''::tsquery`,
+    snippet: inside.length > 0 ? `CASE WHEN coalesce(ts_filter(p.tsv, '{b}') @@ ${positive}, false) OR ${at} IS NULL THEN ${headline} ELSE ${excerptSql(at)} END` : headline,
     orderBy: positive ? `(${rank}) DESC, p.title, p.id` : 'p.updated_at DESC, p.title, p.id',
   };
 }
@@ -182,7 +298,7 @@ async function runSearch(ast: SearchQueryAst, window: SearchWindow, params: unkn
   const rows = await query<SearchRow>(
     `${navigation?.cte ?? ''}
      SELECT p.id, p.space_slug AS space, p.path, p.title, p.kind,
-            ts_headline('simple', coalesce(NULLIF(p.plain_text, ''), p.title), ${built.headlineQuery}, ${HEADLINE_OPTIONS}) AS snippet
+            ${built.snippet} AS snippet
        FROM ${navigation?.cte ? 'ranked' : 'pages_index'} p
       WHERE ${navigation?.cte ? 'p.ref IS NOT NULL OR NOT p.has_topic' : conditions.join(' AND ')}
       ORDER BY ${navigation?.order ?? ''}${built.orderBy}
