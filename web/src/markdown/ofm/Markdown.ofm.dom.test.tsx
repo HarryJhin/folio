@@ -186,6 +186,25 @@ describe('<Markdown> wikilinks', () => {
     expect(scrolled.id).toBe('user-content-part-two');
   });
 
+  it.each([
+    ['#C%23%20%26%20Go%20(2.0)', 'user-content-c-go-20'],
+    ['#Part_two', 'user-content-Part_two'],
+  ])('scrolls from %s to the anchor with that id, or else to the heading with that text', async (hash, id) => {
+    stubFetch(() => undefined);
+    renderPage({ markdown: '# Top\n\n## Parttwo\n\n<a id="Part_two"></a>\n\n## C# & Go (2.0)\n\ntext' }, `/s/eng/p/HOST${hash}`);
+    await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalled());
+    const scrolled = (Element.prototype.scrollIntoView as ReturnType<typeof vi.fn>).mock.contexts[0] as HTMLElement;
+    expect(scrolled.id).toBe(id);
+  });
+
+  it('does not take a fragment of punctuation for a heading of punctuation', async () => {
+    stubFetch(() => undefined);
+    renderPage({ markdown: '# Top\n\n## ?!\n\ntext' }, '/s/eng/p/HOST#...');
+    await screen.findByText('?!');
+    await act(async () => {});
+    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+  });
+
   it('scrolls to a ^block anchor, whatever the case of the id', async () => {
     stubFetch(() => undefined);
     renderPage({ markdown: 'Target paragraph ^Blk-1\n\nother' }, '/s/eng/p/HOST#^blk-1');

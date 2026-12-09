@@ -904,7 +904,9 @@ it exactly as they read a space with `instance` visibility.
   Links written the Folio way count like any other: the page URL "Copy link"
   gives, a pasted page address, `/s/<space>/p/<id>` (what the assistant and MCP
   write), the space home `/s/<space>` and a folder route, root-relative or on
-  the instance's own host (`PUBLIC_URL`). They feed the graph, backlinks,
+  the instance's own host (`PUBLIC_URL`). After `#` a page address names a
+  section by the heading's anchor (`#getting-started`) or by its text
+  (`#Getting%20started`). These links feed the graph, backlinks,
   orphans, unresolved links, bases and `get_backlinks`, across spaces too: a
   page of another space that you may open appears in the graph labelled
   "space / title" in its own colour. The "Tree structure" toggle (on by

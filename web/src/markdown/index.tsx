@@ -5,6 +5,7 @@ import { useLocation, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { isMdxPagePath } from '@shared/mdxMarkdown';
 import { HEADING_ID_PREFIX } from './headings';
+import { slugify } from './slugify';
 import type { RenderOptions } from './pipeline';
 import { ReadingDocument } from './readingDocument';
 import { ReadingSelection } from './ReadingSelection';
@@ -132,7 +133,7 @@ function useWikilinkContext(pageId: string | undefined, publicSpace: string | un
   }, [active, pageId, key, answer, publicSpace, shareToken, blog]);
 }
 
-/** The element a `#fragment` of this page points at: a heading by its slug, a block by its id (`^id`, any case). */
+/** The element a `#fragment` of this page points at: a heading by its slug or its text, a block by its id (`^id`, any case). */
 function findAnchor(root: HTMLElement, hash: string): HTMLElement | null {
   let fragment = hash.startsWith('#') ? hash.slice(1) : hash;
   try {
@@ -147,7 +148,8 @@ function findAnchor(root: HTMLElement, hash: string): HTMLElement | null {
       const renderedHeading = doc.getElementById(fragment);
       if (renderedHeading && root.contains(renderedHeading)) return renderedHeading;
     }
-    return doc.getElementById(HEADING_ID_PREFIX + fragment);
+    const slug = slugify(fragment);
+    return doc.getElementById(HEADING_ID_PREFIX + fragment) ?? (slug ? doc.getElementById(HEADING_ID_PREFIX + slug) : null);
   }
   const wanted = (HEADING_ID_PREFIX + fragment).toLowerCase();
   for (const el of Array.from(root.querySelectorAll<HTMLElement>('[id^="user-content-^"]'))) {
