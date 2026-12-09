@@ -343,6 +343,15 @@ describe('parseInlineSpans', () => {
 });
 
 describe('displayToRawOffset', () => {
+  it.each([
+    ['a\\*b\\_c', 3, 4],
+    ['a\\*b\\_c', 4, 6],
+    ['**x\\_y** z', 3, 6],
+    ['[a\\_b](c.md) d', 2, 4],
+  ])('counts an escape as one character: %s, %i', (raw, shown, offset) => {
+    expect(displayToRawOffset(raw, shown)).toBe(offset);
+  });
+
   it('is the identity for plain text', () => {
     expect(displayToRawOffset('Frames', 0)).toBe(0);
     expect(displayToRawOffset('Frames', 3)).toBe(3);
@@ -639,5 +648,23 @@ describe('parseInlineSpans: bare addresses', () => {
     expect(link?.target).toBe('<https://example.com/a(1)>');
     expect(raw.slice(link!.from, link!.to)).toBe('[page](<https://example.com/a(1)>)');
     expect(spans.at(-1)).toMatchObject({ type: 'text', text: ' now' });
+  });
+
+  it.each([
+    ['[page](https://example.com/a_(b)_c)', 'https://example.com/a_(b)_c'],
+    ['[page](a(b(c)d)e)', 'a(b(c)d)e'],
+    ['[page](a(b(c(d(e)))))', 'a(b(c(d(e))))'],
+    ['[page](a\\)b)', 'a\\)b'],
+    ['[page](a(b) "t (x)")', 'a(b) "t (x)"'],
+  ])('reads a destination with parentheses whole: %s', (source, target) => {
+    const spans = parseInlineSpans(`see ${source} now`);
+    expect(spans.find((span) => span.type === 'link')).toMatchObject({ text: 'page', target, from: 4, to: 4 + source.length });
+    expect(spans.at(-1)).toMatchObject({ type: 'text', text: ' now' });
+  });
+
+  it('reads a long run of open parentheses without going back over it', () => {
+    const started = performance.now();
+    parseInlineSpans('[a]('.repeat(2000) + '('.repeat(4000));
+    expect(performance.now() - started).toBeLessThan(2000);
   });
 });

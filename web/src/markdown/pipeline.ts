@@ -80,7 +80,7 @@ export interface RenderOptions {
   tagsClickable?: boolean;
   /** Rendering a note embedded in another page: the host's note numbering is left alone. */
   embedded?: boolean;
-  /** Test-only override for rehypeFolioPageLinks' resolve/hasFailed/ensureResolve — see its own doc comment. Production callers never pass this, defaulting to the real folioLinkIndex.ts cache. */
+  /** Overrides rehypeFolioPageLinks' resolve/hasFailed/ensureResolve (see its own doc comment), by default the folioLinkIndex.ts cache. A `resolve` that finds nothing keeps the labels as written. */
   folioLinks?: Pick<FolioPageLinksOptions, 'resolve' | 'hasFailed' | 'ensureResolve'>;
 }
 

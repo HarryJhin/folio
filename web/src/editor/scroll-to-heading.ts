@@ -13,7 +13,7 @@
 import { markdownLanguage } from '@codemirror/lang-markdown';
 import { syntaxTree } from '@codemirror/language';
 import { ofmBlockPosition } from './ofm-live';
-import { EditorSelection } from '@codemirror/state';
+import { EditorSelection, type EditorState, type Text } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { stripFrontmatter } from '../markdown/frontmatter';
 import { HEADING_ID_PREFIX, parseHeadings } from '../markdown/headings';
@@ -39,25 +39,39 @@ export function headingPositions(markdown: string): HeadingPosition[] {
   return out;
 }
 
-export function scrollToDocumentFragment(view: EditorView, hash: string): boolean {
-  let id: string;
+/** What `#…` names, decoded; empty when it names nothing. */
+export function fragmentId(hash: string): string {
   try {
-    id = decodeURIComponent(hash.replace(/^#/, ''));
+    return decodeURIComponent(hash.replace(/^#/, ''));
   } catch {
-    return false;
+    return '';
   }
-  if (!id) return false;
-  const doc = view.state.doc;
+}
+
+function fragmentPosition(state: EditorState, hash: string): number | undefined {
+  let id = fragmentId(hash);
+  if (!id) return undefined;
+  const doc = state.doc;
   if (id.startsWith(HEADING_ID_PREFIX)) id = id.slice(HEADING_ID_PREFIX.length);
-  let pos: number | undefined;
   if (id.startsWith('^')) {
-    const parsed = syntaxTree(view.state);
+    const parsed = syntaxTree(state);
     const tree = parsed.length === doc.length ? parsed : markdownLanguage.parser.parse(doc.toString());
-    pos = ofmBlockPosition(doc, tree, id.slice(1));
-  } else {
-    const slug = slugify(id);
-    if (slug) pos = headingPositions(doc.toString()).find(heading => heading.slug === slug)?.pos;
+    return ofmBlockPosition(doc, tree, id.slice(1));
   }
+  const slug = slugify(id);
+  return slug ? headingPositions(doc.toString()).find(heading => heading.slug === slug)?.pos : undefined;
+}
+
+/** Looking a fragment up parses the whole document, so the position found last for each document is kept. */
+const lastFragment = new WeakMap<Text, { hash: string; pos: number | undefined }>();
+
+export function scrollToDocumentFragment(view: EditorView, hash: string): boolean {
+  let found = lastFragment.get(view.state.doc);
+  if (found?.hash !== hash) {
+    found = { hash, pos: fragmentPosition(view.state, hash) };
+    lastFragment.set(view.state.doc, found);
+  }
+  const { pos } = found;
   if (pos === undefined) return false;
   view.dispatch({ effects: EditorView.scrollIntoView(pos, { y: 'start', yMargin: 24 }) });
   return true;

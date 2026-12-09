@@ -9,6 +9,7 @@
  */
 import { MemoryRouter } from 'react-router';
 import { EditorView, WidgetType } from '@codemirror/view';
+import { followWidgetLinks } from './document-links';
 import { revealSource } from './editor-services';
 import { t } from './i18n';
 import { PageTree } from './pagetree-render';
@@ -42,14 +43,17 @@ export class PagetreeWidget extends WidgetType {
     const host = document.createElement('div');
     host.className = 'cm-md-pagetree__host';
     wrap.appendChild(host);
-    // PageTree may use react-router hooks; this subtree lives outside the app's
-    // router, and clicks reveal the source, so the throwaway router is inert.
+    // PageTree uses react-router hooks and this subtree lives outside the app's
+    // router; `followWidgetLinks` opens the pages before the throwaway router
+    // sees the click.
     mountReact(
       host,
       <MemoryRouter>
         <PageTree pageId={this.pageId} depth={this.depth} />
       </MemoryRouter>,
     );
+
+    followWidgetLinks(wrap, view);
 
     const badge = document.createElement('span');
     badge.className = 'cm-md-pagetree__badge';

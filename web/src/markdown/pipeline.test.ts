@@ -103,6 +103,13 @@ describe('renderMarkdownToHtml: relative links & images', () => {
     expect(html).not.toContain('data-folio-link');
   });
 
+  it('keeps the address of a link whose scheme is written in capitals', () => {
+    const html = renderMarkdownToHtml('[A](HTTP://example.com/A) [M](MAILTO:me@example.com) [S](JAVASCRIPT:alert(1))', opts);
+    expect(html).toContain('href="http://example.com/A"');
+    expect(html).toContain('href="mailto:me@example.com"');
+    expect(html.toLowerCase()).not.toContain('javascript:');
+  });
+
   it('does not touch same-page hash links', () => {
     const html = renderMarkdownToHtml('[jump](#section)', opts);
     expect(html).toContain('href="#section"');
@@ -680,6 +687,17 @@ describe('renderMarkdownToHtml: a link to a Folio page (round 22.09.2026)', () =
     expect(html).toContain('>Roadmap Q4</a>');
     expect(html).toContain('data-folio-nav="/s/team-sales/p/01M320X0C31RCCZN6HYD6YQ7J0"');
     expect(html).not.toContain(URL);
+  });
+
+  it('keeps the row and the heading a page address names', () => {
+    const navPath = '/s/team-sales/p/01M320X0C31RCCZN6HYD6YQ7J0';
+    const folioLinks = { resolve: () => ({ title: 'Roadmap Q4', navPath }) };
+    const html = renderMarkdownToHtml(`[Row](${URL}?row=r1#part)`, { ...opts, origin: ORIGIN, folioLinks });
+    expect(html).toContain(`href="${navPath}?row=r1#part"`);
+    expect(html).toContain(`data-folio-nav="${navPath}?row=r1#part"`);
+    const publicSite = { space: 'team-sales', pageUrl: (id: string) => '/p/' + id, homeUrl: '/' };
+    const published = renderMarkdownToHtml(`[Row](${URL}?row=r1#part)`, { ...opts, origin: ORIGIN, publicSite });
+    expect(published).toContain('href="/p/01M320X0C31RCCZN6HYD6YQ7J0#part"');
   });
 
   it('an unresolved link keeps showing the plain URL — never an error or an empty label', () => {

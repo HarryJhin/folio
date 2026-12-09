@@ -186,6 +186,53 @@ describe('<Markdown> wikilinks', () => {
     expect(scrolled.id).toBe('user-content-part-two');
   });
 
+  it('scrolls to it again when the text changes its height, until the reader moves or leaves', async () => {
+    stubFetch(() => undefined);
+    const resized = new Set<() => void>();
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private readonly callback: () => void) {}
+      observe(node: Element) { if (node.matches('.folio-markdown')) resized.add(this.callback); }
+      unobserve() {}
+      disconnect() { resized.delete(this.callback); }
+    });
+    const scroll = vi.mocked(Element.prototype.scrollIntoView);
+    const grow = () => {
+      scroll.mockClear();
+      for (const callback of resized) callback();
+      return scroll.mock.contexts.map((el) => (el as HTMLElement).id);
+    };
+    const { unmount } = renderPage({ markdown: '![](a.png)\n\n## Part two\n\ntext' }, '/s/eng/p/HOST#part-two');
+    await waitFor(() => expect(scroll).toHaveBeenCalled());
+    expect(grow()).toEqual(['user-content-part-two']);
+    fireEvent.wheel(document.body);
+    expect(grow()).toEqual([]);
+
+    unmount();
+    scroll.mockClear();
+    renderPage({ markdown: '![](a.png)\n\n## Part two\n\ntext' }, '/s/eng/p/HOST#part-two').unmount();
+    expect(scroll).toHaveBeenCalled();
+    expect(grow()).toEqual([]);
+  });
+
+  it('leaves the page where it is when a text without that heading is drawn beside it', async () => {
+    stubFetch(() => undefined);
+    const scroll = vi.mocked(Element.prototype.scrollIntoView);
+    const texts = (answer: boolean) => (
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={['/s/eng/p/HOST#part-two']}>
+          <Markdown space="eng" pagePath="notes/host.md" markdown={'## Part two\n\ntext'} />
+          {answer && <Markdown space="eng" pagePath="" markdown="An answer" />}
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(texts(false));
+    await waitFor(() => expect(scroll).toHaveBeenCalled());
+    scroll.mockClear();
+    rerender(texts(true));
+    await screen.findByText('An answer');
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['#C%23%20%26%20Go%20(2.0)', 'user-content-c-go-20'],
     ['#Part_two', 'user-content-Part_two'],

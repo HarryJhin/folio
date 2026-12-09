@@ -92,6 +92,17 @@ describe.each([
     expect(view.state.selection.main.head).toBe('see: [Data \\[flow\\] | notes](../x/data.md)'.length);
   });
 
+  it.each([
+    ['#part', '../x/data.md#part'],
+    ['?row=r1#part', `${SAME}?row=r1#part`],
+  ])('keeps the place %s of the page in the link', async (place, target) => {
+    mockApi();
+    const view = mount('see: ', 5, live);
+    pasteOn(view.contentDOM, SAME + place);
+    await flush();
+    expect(text(view)).toBe(`see: [Data \\[flow\\] | notes](${target})`);
+  });
+
   it('keeps the absolute URL as target for another space, titled from the page', async () => {
     mockApi();
     const view = mount('see: ', 5, live);

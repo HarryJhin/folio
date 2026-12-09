@@ -459,7 +459,7 @@ const OutlinePanelContent = memo(function OutlinePanelContent({
       aria-label={t('outline.label')}
       className="ph-mask hidden w-64 shrink-0 border-l border-neutral-200 min-[1100px]:block dark:border-neutral-800"
     >
-      <div className="sticky top-0 max-h-screen overflow-x-hidden overflow-y-auto px-3 pb-6">
+      <div className="sticky top-0 max-h-full overflow-x-hidden overflow-y-auto px-3 pb-6">
         <div className="flex flex-col gap-4">
           {hasGraph && <LocalGraphSection space={space!} pageId={pageId!} variant="docked" first trailing={hideButton} />}
           {outlineSection('docked', !hasGraph)}

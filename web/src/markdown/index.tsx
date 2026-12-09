@@ -5,6 +5,7 @@ import { useLocation, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { isMdxPagePath } from '@shared/mdxMarkdown';
 import { HEADING_ID_PREFIX } from './headings';
+import { holdScroll } from './holdScroll';
 import { slugify } from './slugify';
 import type { RenderOptions } from './pipeline';
 import { ReadingDocument } from './readingDocument';
@@ -285,15 +286,22 @@ export function Markdown({ markdown, live = false, space, pagePath, pageId, shar
 
   // `/s/<space>/p/<id>#heading` (a `[[Note#Heading]]` from another page, a copied link): scroll to the heading or block once it is drawn.
   const scrolledFor = useRef('');
+  const releaseScroll = useRef<() => void>(undefined);
+  useEffect(() => () => releaseScroll.current?.(), [location.hash, pageId, shareLinksPageId]);
   useEffect(() => {
     const root = containerRef.current;
     if (isEmbedded || !root || !location.hash) return;
     const key = JSON.stringify([pageId ?? shareLinksPageId, location.hash]);
     if (scrolledFor.current === key) return;
-    const target = findAnchor(root, location.hash);
-    if (!target) return;
+    const scroll = () => {
+      const target = findAnchor(root, location.hash);
+      if (!target || !root.contains(target)) return false;
+      target.scrollIntoView?.({ block: 'start' });
+      return true;
+    };
+    if (!scroll()) return;
     scrolledFor.current = key;
-    target.scrollIntoView?.({ block: 'start' });
+    releaseScroll.current = holdScroll(root, scroll);
   }, [rendered, location.hash, pageId, shareLinksPageId, isEmbedded]);
 
   function showHint(message: string) {

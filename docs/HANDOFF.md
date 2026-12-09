@@ -46,6 +46,10 @@ Search matches whole words through `tsv`. A Korean, Chinese or Japanese term of 
 
 The `#fragment` of a page address names a heading by its anchor or its text. `findAnchor` in `web/src/markdown/index.tsx` (reading) and `scrollToDocumentFragment` in `web/src/editor/scroll-to-heading.ts` (editor) turn it into a slug with `slugifyHeading`; the reading view looks for an element with the exact id first. `rehypeFolioPageLinks` keeps the query and the fragment when it rewrites a page address; for a public site's own pages it keeps only the fragment.
 
+Pictures above the heading load after the jump, so `holdScroll` (`web/src/markdown/holdScroll.ts`) repeats the jump whenever the text changes its size, until the reader moves. The browser does not always keep the place by itself. With the code before `holdScroll`, the section on a public site moved down by 1,200 px when the pictures above it loaded after the first jump, and a scroll of 1 px by script after that jump was enough for Chrome to keep the section in place. CodeMirror turns the browser's scroll anchoring off. As in Chrome's own jump to a fragment while a static page loads, the repeated jump also moves the section up when something below it grows and makes room. On a public site, a page too short to scroll the section to the top lets the section move down by what the page cannot scroll; the editor and the app's reading view keep it in place. A scroll without an input event in the five frames after the first jump or after a change in size counts as the jump's own (`OWN_SCROLL_FRAMES`). By the code, site CSS that sets `scroll-behavior: smooth` can make a jump take longer than that, and the hold then ends at the first jump; this was not measured.
+
+In the editor, `measureOnContentResize` (`web/src/editor/content-resize.ts`) keeps the text in place after the reader has moved: it has CodeMirror measure and correct its position when the text changes its size. It also measures after every transaction. A transaction that redraws nothing notes "the bottom" when the editor is at its end but asks for no measure, and CodeMirror would use that note at the next change in height and scroll to the new bottom. By the code, a change in height in the same frame as such a transaction still scrolls to the bottom; this was not measured. CodeMirror's `scrollIntoView` also scrolls the boxes around the editor when the editor does not move by the whole distance: when the heading cannot reach the top, or is there already, a box around the editor that can scroll moves too. For this reason the outline panel is no taller than its row (`max-h-full` in `web/src/app/outline/OutlinePanel.tsx`): with `max-h-screen` it reached below the window by the header and any banner, so `main` could scroll by that much, and a jump scrolled it. On an edit share link the page around the editor scrolls. CodeMirror then corrects the position only when the editor has focus or within 100 ms of a wheel or touch event, so a picture that loads above a reader who has moved still shifts the text.
+
 The switcher and MCP list every space the viewer can access. Primary and reference lists control their display order. Global document search retains its configured scope and topic priorities. Operators can supply exact wiki link routes for collections split across branches. See [Installation](INSTALL.md#primary-space-navigation).
 
 OIDC token exchange selects the authentication method from the provider's discovery metadata and configured secret. SAML bearer confirmations use the configured ACS address, and SCIM responses honor requested attributes and sub-attributes. See [Installation](INSTALL.md#single-sign-on-openid-connect).
@@ -379,7 +383,32 @@ Plain TypeScript with no DOM lives in `shared/` so both sides import it.
 - **Table cells** have a flat inline tokenizer of their own
   (`gfm-table.ts`); it now builds a nested tree, so a cell draws bold inside
   underline, highlight inside bold and a status tag, and reading a rich cell
-  back keeps underline and highlight.
+  back keeps underline and highlight. `updateCellLinks` in `table-widget.ts`
+  puts anchors around the links of closed cells. `lineLinks`
+  (`document-links.ts`) finds them with the parser and the link rules of the
+  text, not with the cell tokenizer (a `#tag` and a footnote mark are left
+  out), and the text the grid drew stays as it is, so a click beside a link
+  maps to the source as before. An edit share link shows the line as the
+  pipeline renders it instead (`updateSharedCellLinks`), only the labels of its
+  links. `sharedToRawOffset` finds the place of a click there by rendering: it puts
+  a mark at the likely places of the source and takes the one whose mark is drawn
+  where the click was; a mark drawn elsewhere narrows the search. It takes the most
+  similar place where a mark changes the markup, as in the name of a reference, and
+  when eight rounds find none (a hundred links whose addresses repeat the clicked
+  text). Counting the markup by hand instead went wrong for one kind of it after
+  another.
+  The press on a link has to stay prevented: left to the browser it blurs the open
+  cell, the commit rebuilds the grid, and the link is gone before its click.
+- **Links in widgets** (table cells, the previews of HTML blocks, details and
+  MDX components, `::pagetree`) open through `followWidgetLinks`
+  (`document-links.ts`), by the rules of the links in the text. The three
+  previews are drawn by `ctx.mountMarkdown`, in portals of the app's own React
+  tree, so they know the page's wikilinks and its router; details and components
+  get the document's reference definitions around their source, in the order of the
+  document, because the first definition of a name counts. Their hosts have
+  `pointer-events: none`, so that a click lands on the block and opens its
+  source; `editor.css` turns it back on for `a[href]`. jsdom does not apply
+  that rule: check a change here with real clicks.
 - **Code blocks**: one list of token groups, `web/src/markdown/codeSyntax.ts`,
   colours fenced code in Live edit (`folioHighlight`) and in Reading
   (`codeBlocks.ts`). Reading colours the DOM after it is drawn, with the
@@ -1127,6 +1156,24 @@ Each of these was a real defect. They are here so that nobody pays twice.
 
 **Product**
 
+- An address right before the closing marks of a highlight or an underline
+  (`==https://example.com/==`, `++https://example.com/++`) takes the marks in: the
+  link is wrong and nothing is highlighted, in Reading and in the editor.
+- `[text](address)` typed by hand in Live edit becomes `[text]()address)`: the
+  closing parenthesis is added with the opening one, and the caret leaves the link.
+- The first change typed in a table cell drops the backslash before the marks the
+  cell knows (`ESCAPABLE` in `gfm-table.ts`), in code too: `\*a\*` is saved as
+  `*a*`. `\-` and `\.` stay.
+- A reference link does not find a definition on the other side of a
+  `::pagetree`, a form, a diagram or a base block, in Reading and in the previews:
+  the parts are rendered one by one.
+- Links make a large table slower. With 600 links the longest task while the page
+  loads takes about 145 ms instead of 85, and leaving a changed cell about 135 ms
+  instead of 115. In a 500 KB document with a reference link a key press takes
+  about 19 ms instead of 15.
+- After the `/events` socket reopens, each open page tree is fetched twice:
+  `requestAllTreeRefresh` and `refreshAllPageProperties` both ask for it. One test
+  in `PageTree.live.test.tsx` expects one request and fails.
 - On a phone the selected node's card lies over the graph's legend and hides
   the entries under it (with four rows of entries, the second and third), in
   the app and on a public site. The local graph panel and the

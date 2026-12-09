@@ -8,6 +8,7 @@ import type { EditorView } from '@codemirror/view';
 import { act } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { MdxBlockWidget } from './mdx-widget';
+import { mountMarkdownAlone } from './mount-markdown-alone';
 
 // From the Nimbus starter docs (MIT, Copyright (c) 2025 Cloudflare, Inc.).
 const ASIDE = '<Aside type="tip" title="Preview as you write">\n  The dev server **reloads** the page on every save.\n</Aside>';
@@ -28,7 +29,7 @@ function stubView(doc: string): { view: EditorView; reveals: () => number } {
 
 async function mount(kind: 'esm' | 'jsx', source: string): Promise<{ dom: HTMLElement; reveals: () => number }> {
   const stub = stubView(source);
-  const widget = new MdxBlockWidget(kind, source, 'docs', 'guides/deploy.mdx', 'en');
+  const widget = new MdxBlockWidget(kind, source, 'en', mountMarkdownAlone('docs', 'guides/deploy.mdx'));
   let dom!: HTMLElement;
   await act(async () => {
     dom = widget.toDOM(stub.view);
@@ -71,9 +72,9 @@ describe('MdxBlockWidget', () => {
   });
 
   it('equal blocks are equal (no redraw on every keystroke elsewhere)', () => {
-    const a = new MdxBlockWidget('jsx', ASIDE, 's', 'p.mdx', 'en');
-    expect(a.eq(new MdxBlockWidget('jsx', ASIDE, 's', 'p.mdx', 'en'))).toBe(true);
-    expect(a.eq(new MdxBlockWidget('jsx', `${ASIDE} `, 's', 'p.mdx', 'en'))).toBe(false);
-    expect(a.eq(new MdxBlockWidget('esm', ASIDE, 's', 'p.mdx', 'en'))).toBe(false);
+    const a = new MdxBlockWidget('jsx', ASIDE, 'en');
+    expect(a.eq(new MdxBlockWidget('jsx', ASIDE, 'en'))).toBe(true);
+    expect(a.eq(new MdxBlockWidget('jsx', `${ASIDE} `, 'en'))).toBe(false);
+    expect(a.eq(new MdxBlockWidget('esm', ASIDE, 'en'))).toBe(false);
   });
 });

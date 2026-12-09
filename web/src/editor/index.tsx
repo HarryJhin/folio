@@ -17,6 +17,7 @@ import { Backlinks } from '../markdown/Backlinks';
 import { WikilinkOffer } from '../markdown/WikilinkOffer';
 import { showToast } from './toast';
 import { useMarkdownPortals } from './markdown-widget';
+import { holdScroll } from '../markdown/holdScroll';
 import { cachedPageLinks, fetchPageLinks, WIKILINKS_PENDING, WIKILINKS_UNAVAILABLE, wikilinkContextFromLinks, type WikilinkContext } from '../markdown/wikilinks';
 import {
   useCollabSession,
@@ -610,6 +611,8 @@ function CodeMirrorHost({ session, synced, space, pagePath, pageId, title, canRe
   }, [session, space, pagePath, pageId, shareToken, shareAsGuest, attachment, mountMarkdown, navigate, wikilinks, previewCompartment]);
 
   const scrolled = useRef<{ view: EditorView; hash: string } | null>(null);
+  const releaseScroll = useRef<() => void>(undefined);
+  useEffect(() => () => releaseScroll.current?.(), [hash, session]);
   useEffect(() => {
     if (!hash) {
       scrolled.current = null;
@@ -618,7 +621,10 @@ function CodeMirrorHost({ session, synced, space, pagePath, pageId, title, canRe
     const view = viewRef.current;
     if (!view || (!synced && !session.ytext.length)) return;
     if (scrolled.current?.view === view && scrolled.current.hash === hash) return;
-    if (scrollToDocumentFragment(view, hash)) scrolled.current = { view, hash };
+    if (!scrollToDocumentFragment(view, hash)) return;
+    scrolled.current = { view, hash };
+    releaseScroll.current?.();
+    releaseScroll.current = holdScroll(view.contentDOM, () => scrollToDocumentFragment(view, hash));
   }, [hash, session, synced]);
 
   return (

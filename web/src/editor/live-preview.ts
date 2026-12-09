@@ -71,8 +71,14 @@ export const liveModeFacet = Facet.define<boolean, boolean>({
   combine: (values) => values.length > 0 && values[values.length - 1],
 });
 
+/** Equal parts make an equal context: what was drawn for it stays. */
+function sameContext(a: PageContext, b: PageContext): boolean {
+  return (Object.keys({ ...a, ...b }) as (keyof PageContext)[]).every(key => a[key] === b[key]);
+}
+
 export const pageContextFacet = Facet.define<PageContext, PageContext>({
   combine: (values) => values[values.length - 1] ?? EMPTY_CONTEXT,
+  compare: sameContext,
 });
 
 const hidden = Decoration.replace({});
@@ -109,7 +115,21 @@ function block(widget: WidgetType): Decoration {
   return Decoration.replace({ widget: new BlockSlotWidget(widget), block: true });
 }
 
-function blockDecoration(spec: BlockSpec, ctx: PageContext, lang: string, references: string): Range<Decoration> {
+/** The Markdown of a block that can use a reference defined outside it. */
+function drawnSource(spec: BlockSpec): string {
+  if (spec.kind === 'table' || (spec.kind === 'mdx' && spec.mdxKind === 'jsx')) return spec.source;
+  return spec.kind === 'details' ? spec.body : '';
+}
+
+function blockDecoration(spec: BlockSpec, state: EditorState, references: string): Range<Decoration> {
+  const ctx = state.facet(pageContextFacet);
+  const lang = currentLanguage();
+  // In the order of the document: the first definition of a name counts.
+  const withReferences = (source: string) => {
+    if (!references || !drawnSource(spec).includes('[')) return source;
+    const defined = (from?: number, to?: number) => documentReferenceDefinitions(state.doc, syntaxTree(state), [source], from, to);
+    return [defined(0, spec.from), source, defined(spec.from)].filter(Boolean).join('\n\n');
+  };
   switch (spec.kind) {
     case 'rendered-markdown': {
       const widget = new MarkdownWidget(spec.source, spec.inline, ctx.mountMarkdown!);
@@ -118,13 +138,13 @@ function blockDecoration(spec: BlockSpec, ctx: PageContext, lang: string, refere
     case 'mermaid':
       return block(new MermaidWidget(spec.code)).range(spec.from, spec.to);
     case 'table':
-      return block(new TableWidget(spec.source, lang, ctx.shareToken ? ctx : undefined, references)).range(spec.from, spec.to);
+      return block(new TableWidget(spec.source, lang, ctx.navigate ? ctx : undefined, references)).range(spec.from, spec.to);
     case 'html': {
-      const widget = new HtmlBlockWidget(spec.html, ctx.space, ctx.pagePath, lang);
+      const widget = new HtmlBlockWidget(spec.html, lang, ctx.mountMarkdown);
       return block(widget).range(spec.from, spec.to);
     }
     case 'mdx': {
-      const widget = new MdxBlockWidget(spec.mdxKind, spec.source, ctx.space, ctx.pagePath, lang);
+      const widget = new MdxBlockWidget(spec.mdxKind, withReferences(spec.source), lang, ctx.mountMarkdown);
       return block(widget).range(spec.from, spec.to);
     }
     case 'pagetree': {
@@ -138,11 +158,10 @@ function blockDecoration(spec: BlockSpec, ctx: PageContext, lang: string, refere
     case 'details': {
       const widget = new DetailsWidget(
         spec.summary,
-        spec.body,
+        withReferences(spec.body),
         spec.open,
-        ctx.space,
-        ctx.pagePath,
         lang,
+        ctx.mountMarkdown,
       );
       return block(widget).range(spec.from, spec.to);
     }
@@ -172,10 +191,10 @@ function buildBlockDecorations(state: EditorState): DecorationSet {
     mdx: isMdxState(state),
     renderMarkdownWidgets: Boolean(ctx.mountMarkdown),
   });
-  const references = ctx.shareToken && specs.some(spec => spec.kind === 'table' && spec.source.includes('['))
-    ? documentReferenceDefinitions(state.doc, syntaxTree(state)) : '';
+  const sources = ctx.navigate ? specs.map(drawnSource).filter(source => source.includes('[')) : [];
+  const references = sources.length ? documentReferenceDefinitions(state.doc, syntaxTree(state), sources) : '';
   return Decoration.set(
-    specs.map((spec) => blockDecoration(spec, ctx, currentLanguage(), references)),
+    specs.map((spec) => blockDecoration(spec, state, references)),
     true,
   );
 }

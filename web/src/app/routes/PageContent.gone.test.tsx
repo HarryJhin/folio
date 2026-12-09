@@ -70,7 +70,7 @@ describe('a page address that points at nothing', () => {
     renderAt('/s/demo/p/OLD');
     await waitFor(() => expect(screen.getByText('This page moved or was removed')).toBeTruthy());
     expect(screen.getByRole('searchbox', { name: 'Search this space' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Go to demo' }).getAttribute('href')).toBe('/s/demo');
+    expect(screen.getByRole('link', { name: 'Go to demo' }).getAttribute('href')).toBe('/s/demo/home');
   });
 
   it('a page that is open when it disappears gets the same message', async () => {

@@ -11,8 +11,9 @@
  *    shape the `[[` picker writes (wikilink.ts): `[Title](../relative/path.md)`.
  *    It survives a domain change and a move of the instance, and is what every
  *    other tool that reads the files understands.
- *  - any other page of this instance (another space, or a path not found)
- *    keeps the absolute URL as target: `[Title](https://host/s/x/p/id)`.
+ *  - any other page of this instance (another space, or a path not found), and
+ *    an address with a query (`?row=…`), which a path cannot carry, keeps the
+ *    absolute URL as target: `[Title](https://host/s/x/p/id)`.
  *
  * The title may not be known yet (index not loaded). The paste is never held:
  * the bare URL goes in at once, as a plain paste would, and when the title
@@ -63,7 +64,7 @@ export function pageLinkMarkdown(title: string, target: string, table: boolean):
 
 export interface PageTarget {
   title: string;
-  /** What the link points at: a relative .md path, or the absolute URL. */
+  /** What the link points at: a relative .md path with the fragment, or the absolute URL. */
   target: string;
 }
 
@@ -71,7 +72,10 @@ export interface PageTarget {
 export function knownPageTarget(ref: PageRef, url: string, ctx: LinkContext): PageTarget | null {
   if (ref.space === ctx.space && ctx.pagePath) {
     const entry = pageIndex(ref.space).find((e) => e.id === ref.id);
-    if (entry) return { title: entry.title, target: relativePath(ctx.pagePath, entry.path) };
+    if (entry) {
+      const { search, hash } = new URL(url, window.location.origin);
+      return { title: entry.title, target: search ? url : relativePath(ctx.pagePath, entry.path) + hash };
+    }
   }
   const resolved = resolvedFolioLink(ref);
   return resolved ? { title: resolved.title, target: url } : null;

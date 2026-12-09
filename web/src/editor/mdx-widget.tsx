@@ -11,20 +11,18 @@
  * uses (shared/mdxMarkdown.ts turns the component into a box), so what the editor shows
  * and what Reading shows cannot drift apart.
  */
-import { MemoryRouter } from 'react-router';
 import { EditorView, WidgetType } from '@codemirror/view';
-import { Markdown } from '../markdown';
+import { followWidgetLinks } from './document-links';
 import { revealSource } from './editor-services';
 import { t } from './i18n';
-import { mountReact, unmountReact } from './react-host';
+import type { MountMarkdown } from './markdown-widget';
 
 export class MdxBlockWidget extends WidgetType {
   constructor(
     readonly kind: 'esm' | 'jsx',
     readonly source: string,
-    readonly space: string,
-    readonly pagePath: string,
     readonly lang: string,
+    readonly mount?: MountMarkdown,
   ) {
     super();
   }
@@ -33,9 +31,8 @@ export class MdxBlockWidget extends WidgetType {
     return (
       other.kind === this.kind &&
       other.source === this.source &&
-      other.space === this.space &&
-      other.pagePath === this.pagePath &&
-      other.lang === this.lang
+      other.lang === this.lang &&
+      other.mount === this.mount
     );
   }
 
@@ -59,13 +56,8 @@ export class MdxBlockWidget extends WidgetType {
       code.appendChild(inner);
       host.appendChild(code);
     } else {
-      // The same throwaway router as the HTML block's: links inside only ever reveal the source.
-      mountReact(
-        host,
-        <MemoryRouter>
-          <Markdown markdown={this.source} space={this.space} pagePath={this.pagePath} codeCopy={false} />
-        </MemoryRouter>,
-      );
+      this.mount?.(host, this.source, { codeCopy: false });
+      followWidgetLinks(wrap, view);
     }
 
     // A long component (Tabs with a table in every tab) stays one compact block: the preview is capped in height
@@ -87,6 +79,7 @@ export class MdxBlockWidget extends WidgetType {
       if (event.button !== 0) return;
       // A caret landing inside the widget would make the decoration give way by itself; do it on purpose, once.
       event.preventDefault();
+      if ((event.target as Element).closest('a[href]')) return;
       revealSource(view, wrap);
     });
     return wrap;
@@ -97,7 +90,7 @@ export class MdxBlockWidget extends WidgetType {
   destroy(dom: HTMLElement): void {
     this.observers.get(dom)?.disconnect();
     const host = dom.querySelector<HTMLElement>('.cm-md-mdxblock__host');
-    if (host) unmountReact(host);
+    if (host) this.mount?.(host, null);
   }
 
   ignoreEvent(): boolean {

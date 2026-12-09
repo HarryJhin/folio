@@ -1,4 +1,4 @@
-import type { SyntaxNode, Tree } from '@lezer/common';
+import { TreeFragment, type SyntaxNode, type Tree } from '@lezer/common';
 import { parser } from '@lezer/markdown';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
@@ -9,20 +9,43 @@ import { normalizeIdentifier } from 'micromark-util-normalize-identifier';
 import type { DocText } from './live-decorations';
 
 interface ReferenceDefinition {
+  from: number;
   url: string;
   markdown: string;
 }
 
 const cache = new WeakMap<DocText, Map<string, ReferenceDefinition>>();
 
+let lastParse: { text: string; tree: Tree } | undefined;
+
+/** Parses the whole text, reusing the parts it has in common with the text parsed before it (typing in a long document). */
+function parseWhole(text: string): Tree {
+  let fragments: readonly TreeFragment[] | undefined;
+  if (lastParse) {
+    const before = lastParse.text;
+    let from = 0;
+    while (from < before.length && from < text.length && before.charCodeAt(from) === text.charCodeAt(from)) from++;
+    let toA = before.length;
+    let toB = text.length;
+    while (toA > from && toB > from && before.charCodeAt(toA - 1) === text.charCodeAt(toB - 1)) {
+      toA--;
+      toB--;
+    }
+    fragments = TreeFragment.applyChanges(TreeFragment.addTree(lastParse.tree), [{ fromA: from, toA, fromB: from, toB }]);
+  }
+  const tree = parser.parse(text, fragments);
+  lastParse = { text, tree };
+  return tree;
+}
+
 function definitions(doc: DocText, tree: Tree): Map<string, ReferenceDefinition> {
   const cached = cache.get(doc);
   if (cached) return cached;
   const found = new Map<string, ReferenceDefinition>();
-  const wholeTree = tree.length < doc.length ? parser.parse(doc.sliceString(0, doc.length)) : tree;
+  const wholeTree = tree.length < doc.length ? parseWhole(doc.sliceString(0, doc.length)) : tree;
   wholeTree.iterate({
     enter(ref) {
-      if (ref.name !== 'LinkReference') return;
+      if (ref.name !== 'LinkReference') return !ref.type.is('LeafBlock');
       const label = ref.node.getChild('LinkLabel');
       const url = ref.node.getChild('URL');
       if (!label || !url) return false;
@@ -31,6 +54,7 @@ function definitions(doc: DocText, tree: Tree): Map<string, ReferenceDefinition>
       if (!found.has(key)) {
         const raw = doc.sliceString(url.from, url.to);
         found.set(key, {
+          from: ref.from,
           url: decodeString(raw.startsWith('<') ? raw.slice(1, -1) : raw),
           markdown: `[${name}]: ${raw}`,
         });
@@ -42,8 +66,33 @@ function definitions(doc: DocText, tree: Tree): Map<string, ReferenceDefinition>
   return found;
 }
 
-export function documentReferenceDefinitions(doc: DocText, tree: Tree): string {
-  return Array.from(definitions(doc, tree).values(), definition => definition.markdown).join('\n');
+/** Every `[name]` with a definition, but not a footnote (`[^1]: …`) or the settings line of a table (`[//]: # …`). */
+const DEFINED_NAME = /\[(?!\^|\/\/\]: #)(?:\\.|[^\\[\]])+\](?=:)/g;
+
+const definedNames = new WeakMap<DocText, string[]>();
+
+/** Blanks and escapes are dropped, so that no spelling of a name is missed. */
+const foldNames = (text: string) => normalizeIdentifier(text).replace(/[\s\\]/g, '');
+
+/**
+ * The document's definitions that start in the range, as markdown, when one of
+ * `sources` uses any.
+ * Reading them walks the whole document, on every change of it, so the names
+ * are compared first.
+ */
+export function documentReferenceDefinitions(doc: DocText, tree: Tree, sources: readonly string[], from = 0, to = doc.length): string {
+  let names = definedNames.get(doc);
+  if (!names) {
+    names = (doc.sliceString(0, doc.length).match(DEFINED_NAME) ?? []).map(foldNames);
+    definedNames.set(doc, names);
+  }
+  if (!names.length) return '';
+  const used = foldNames(sources.join('\n'));
+  if (!names.some(name => used.includes(name))) return '';
+  // A footnote whose text is one address parses as a definition too.
+  return Array.from(definitions(doc, tree))
+    .filter(([name, definition]) => !name.startsWith('^') && definition.from >= from && definition.from < to)
+    .map(([, definition]) => definition.markdown).join('\n');
 }
 
 export function indirectLink(doc: DocText, tree: Tree, node: SyntaxNode): IndirectLink | undefined {

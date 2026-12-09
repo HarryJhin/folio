@@ -89,6 +89,15 @@ function labelStartOffset(line: string): number {
   return parsed.marker.length + labelFrom;
 }
 
+it('reads the caret after an escape in formatted text at its place in the source', () => {
+  const h = mount('**a\\_b** c');
+  const field = openCell(h, 0, 0);
+  const strong = field.querySelector('strong')!;
+  expect(strong.textContent).toBe('a_b');
+  document.getSelection()!.collapse(strong.firstChild, 2);
+  expect(field.value.slice(0, field.selectionStart)).toBe('**a\\_');
+});
+
 describe('Enter next to a folded link inside a table cell', () => {
   it('at the visual end of a list item: splits after the link, never inside it', () => {
     const item = '1. [AI-driven SDLC: label](https://example.com/x)';

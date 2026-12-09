@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { EditorState } from '@codemirror/state';
-import type { EditorView } from '@codemirror/view';
-import { describe, expect, it } from 'vitest';
+import { EditorView } from '@codemirror/view';
+import { describe, expect, it, vi } from 'vitest';
 import { extractHeadings } from '../markdown/headings';
 import {
   clearMountedEditorView,
@@ -150,6 +150,20 @@ describe('document URL fragments', () => {
     expect(stub.dispatched[0].selection).toBeUndefined();
     expect(stub.focused).toBe(0);
   });
+  it('reads the document once for repeated jumps to one place, and again after an edit', () => {
+    const stub = stubView('Intro\n\n## Part');
+    const read = vi.spyOn(stub.view.state.doc, 'toString');
+    for (let i = 0; i < 3; i++) expect(scrollToDocumentFragment(stub.view, '#part')).toBe(true);
+    expect(read).toHaveBeenCalledOnce();
+    expect(scrollToDocumentFragment(stub.view, '#intro')).toBe(false);
+
+    const scroll = vi.spyOn(EditorView, 'scrollIntoView');
+    const edited = stub.view.state.update({ changes: { from: 0, insert: 'New ' } }).state;
+    scrollToDocumentFragment({ ...stub.view, state: edited } as EditorView, '#part');
+    expect(scroll).toHaveBeenCalledWith('New Intro\n\n'.length, { y: 'start', yMargin: 24 });
+    scroll.mockRestore();
+  });
+
   it('ignores an anchor inside code and a malformed URL fragment', () => {
     const stub = stubView(markdown);
     expect(scrollToDocumentFragment(stub.view, '#^ignored')).toBe(false);

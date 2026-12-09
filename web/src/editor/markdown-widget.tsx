@@ -1,11 +1,15 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { WidgetType, type EditorView } from '@codemirror/view';
 import { Markdown } from '../markdown';
 import { revealSource } from './editor-services';
 import './markdown-widget.css';
 
-export type MountMarkdown = (host: HTMLElement, source: string | null) => void;
+/** Draws `source` in `host` inside the app, in place of what it drew there before; `null` takes it away. */
+export type MountMarkdown = (host: HTMLElement, source: string | null, options?: { codeCopy?: boolean }) => void;
+
+/** A block that changes does not draw the others again. */
+const BlockMarkdown = memo(Markdown);
 
 const observers = new WeakMap<HTMLElement, ResizeObserver>();
 
@@ -46,18 +50,20 @@ export class MarkdownWidget extends WidgetType {
 
 export function useMarkdownPortals(space: string, pagePath: string, pageId: string, shareToken?: string) {
   const nextKey = useRef(0);
-  const [entries, setEntries] = useState<Array<{ host: HTMLElement; source: string; key: number }>>([]);
-  const mountMarkdown = useCallback<MountMarkdown>((host, source) => {
+  const [entries, setEntries] = useState<Array<{ host: HTMLElement; source: string; codeCopy?: boolean; key: number }>>([]);
+  const mountMarkdown = useCallback<MountMarkdown>((host, source, options) => {
     if (source === null) {
       setEntries(previous => previous.filter(entry => entry.host !== host));
     } else {
-      const entry = { host, source, key: nextKey.current++ };
-      setEntries(previous => [...previous, entry]);
+      const entry = { host, source, ...options, key: nextKey.current++ };
+      setEntries(previous => previous.some(known => known.host === host)
+        ? previous.map(known => known.host === host ? { ...entry, key: known.key } : known)
+        : [...previous, entry]);
     }
   }, []);
   const embedded = useMemo(() => ({ depth: 0, chain: [pageId] }), [pageId]);
-  const portals = entries.map(({ host, source, key }) => createPortal(
-    <Markdown markdown={source} space={space} pagePath={pagePath} pageId={pageId}
+  const portals = entries.map(({ host, source, codeCopy, key }) => createPortal(
+    <BlockMarkdown markdown={source} codeCopy={codeCopy} space={space} pagePath={pagePath} pageId={shareToken ? undefined : pageId}
       embedded={embedded} shareToken={shareToken} shareLinksPageId={shareToken ? pageId : undefined} />,
     host, String(key),
   ));
