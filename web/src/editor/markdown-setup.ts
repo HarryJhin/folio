@@ -35,6 +35,7 @@ import {
   folioTooltipClass,
   slashMenu,
 } from './slash-menu';
+import { measureOnContentResize } from './content-resize';
 import { emojiClosingColon, emojiCompletions } from './emoji-complete';
 import { formatting } from './format-toolbar';
 import { listIndentKeymap } from './list-indent';
@@ -191,6 +192,7 @@ export function markdownEditorExtensions(): Extension {
     syntaxHighlighting(folioHighlight),
     folioTheme,
     EditorView.lineWrapping,
+    measureOnContentResize,
     EditorView.contentAttributes.of({ spellcheck: 'true', autocapitalize: 'sentences' }),
     highlightSpecialChars(),
     drawSelection(),

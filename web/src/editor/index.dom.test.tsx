@@ -70,7 +70,7 @@ afterEach(() => {
 });
 
 function mount(
-  props: { readOnly?: boolean; chromeStart?: boolean; title?: string; lightFootprint?: boolean; slots?: boolean } = {},
+  props: { readOnly?: boolean; chromeStart?: boolean; title?: string; lightFootprint?: boolean; slots?: boolean; url?: string } = {},
 ): HTMLElement {
   const container = document.createElement('div');
   document.body.append(container);
@@ -81,7 +81,7 @@ function mount(
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   act(() => {
     root.render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[props.url ?? '/']}>
         <QueryClientProvider client={queryClient}>
           <PageEditor
             pageId="PAGE1"
@@ -162,6 +162,34 @@ describe('PageEditor document access', () => {
     expect(container.querySelector('.folio-editor__modes, .folio-editor__mode-menu')).toBeNull();
     expect(container.querySelector('.folio-editor__readonly')).not.toBeNull();
   });
+});
+
+it('stays at the section the address names while the text grows, until the reader moves', () => {
+  const resized = new Set<() => void>();
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(private readonly callback: () => void) {}
+    observe(node: Element) { if (node.matches('.cm-content')) resized.add(this.callback); }
+    unobserve() {}
+    disconnect() { resized.delete(this.callback); }
+  });
+  const scroll = vi.spyOn(EditorView, 'scrollIntoView');
+  const grow = () => {
+    scroll.mockClear();
+    act(() => { for (const callback of resized) callback(); });
+    return scroll.mock.calls.map(([pos]) => pos);
+  };
+  try {
+    const text = '# Page\n\n![](a.png)\n\n## Part two\n\ntext';
+    collab.session = liveSession(text);
+    mount({ url: '/s/eng/p/PAGE1#part-two' });
+    expect(scroll).toHaveBeenCalled();
+    expect(grow()).toEqual([text.indexOf('## Part two')]);
+    window.dispatchEvent(new WheelEvent('wheel'));
+    expect(grow()).toEqual([]);
+  } finally {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  }
 });
 
 describe('PageEditor title repair', () => {
