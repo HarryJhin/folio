@@ -71,6 +71,7 @@ export function parseFolioLink(href: string, origin: string | undefined): FolioL
   }
 
   if (!origin) return null; // no browser origin to compare an absolute URL against (e.g. SSR/tests) — never guess
+  if (!/^[a-z][a-z\d+.-]*:/i.test(trimmed)) return null; // a relative link: `new URL` would throw, which takes long in a page of many links
   let url: URL;
   try {
     url = new URL(trimmed);

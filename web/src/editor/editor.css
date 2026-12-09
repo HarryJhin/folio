@@ -1056,13 +1056,18 @@ html[data-theme='dark'] .folio-editor .cm-md-callout-caution {
   letter-spacing: 0.06em;
 }
 
+/* The links of a read-only preview open; the rest of it stays out of the way of the click that reveals the source. */
+.folio-editor :is(.cm-md-htmlblock__host, .cm-md-details__host, .cm-md-mdxblock__host) a[href] {
+  pointer-events: auto;
+}
+
 /* ------------------------------------------------- multi-block <details> -- */
 
 /*
  * The `/expand` block: an HTML fragment, a markdown body and a closing fragment
- * replaced by one disclosure. Only the chevron is interactive — everything else
- * drops into the markdown source, so the body host takes no pointer events at
- * all (same arrangement as the HTML preview above).
+ * replaced by one disclosure. Only the chevron and the links are interactive —
+ * everything else drops into the markdown source, so the rest of the body host
+ * takes no pointer events (same arrangement as the HTML preview above).
  */
 .folio-editor .cm-md-details {
   background: transparent;

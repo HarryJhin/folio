@@ -10,6 +10,7 @@ import type { EditorView } from '@codemirror/view';
 import { act } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { HtmlBlockWidget } from './html-widget';
+import { mountMarkdownAlone } from './mount-markdown-alone';
 
 const EXPAND = '<details><summary>More</summary>\n\n<p>Body</p>\n\n</details>';
 
@@ -36,7 +37,7 @@ function stubView(doc = EXPAND): StubView {
 
 async function mount(html = EXPAND): Promise<{ dom: HTMLElement; stub: StubView }> {
   const stub = stubView(html);
-  const widget = new HtmlBlockWidget(html, 'eng', 'a.md', 'uk');
+  const widget = new HtmlBlockWidget(html, 'uk', mountMarkdownAlone('eng', 'a.md'));
   let dom!: HTMLElement;
   await act(async () => {
     dom = widget.toDOM(stub.view);

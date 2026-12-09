@@ -511,7 +511,8 @@ Data tables, forms, file uploads and templates need a connection.
   component is at most 22rem tall and fades out below that): a component is drawn
   as a box with its name, its attributes and its Markdown body (tables, lists and
   code inside included), imports as code. A click opens the block as plain text to
-  edit; arrow keys step over it like over an HTML block. The reader hides the `import`/`export` lines and `{/* … */}` comment lines
+  edit, except on a link, which it follows (a footnote mark of a component that is cut
+  opens the text too); arrow keys step over it like over an HTML block. The reader hides the `import`/`export` lines and `{/* … */}` comment lines
   and draws components as the same boxes (a long expression attribute is shown as
   `{…}`). A line starting with a capitalised tag (or `<>`) is a component up to its
   matching closing tag; a tag with text after it on the same line, JSX inside a
@@ -986,7 +987,11 @@ A table is a small database inside the wiki.
 Markdown tables inside documents have narrow, medium and full-viewport width
 modes. Narrow and full-width tables can be resized from their highlighted
 right edge; a table wider than the viewport scrolls horizontally inside its
-own container.
+own container. In the editor a click on a link in a cell opens it, and a click
+on the rest of the cell edits the cell; Shift-click extends the cell selection,
+on a link too. Links in the previews of HTML blocks, details and MDX components
+and in `::pagetree` open the same way, and a click on the rest of the block opens
+its source.
 
 - **Column types**: text, long text, number, date, checkbox, select, status,
   user, link.

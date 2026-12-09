@@ -38,6 +38,7 @@ import {
   type TableLayout,
 } from '../markdown/tableSyntax';
 import { parseStatusAttrs, resolveStatusColor, unescapeStatusLabel } from '@shared/status';
+import { addressPattern } from './link-span';
 
 export type { BgToken, CellBox, TableAttrs, TableDisplay, TableLayout };
 export { BG_TOKENS, ROW_SPAN, isRowSpan } from '../markdown/tableSyntax';
@@ -73,7 +74,7 @@ export function escapeCell(text: string): string {
 }
 
 /** Display-time unescaping: here `\*` really does mean a literal asterisk. */
-function unescapeInline(text: string): string {
+export function unescapeInline(text: string): string {
   let out = '';
   for (let i = 0; i < text.length; i++) {
     if (text[i] === '\\' && i + 1 < text.length && ESCAPABLE.test(text[i + 1])) {
@@ -1060,10 +1061,10 @@ const INLINE_RULES: { re: RegExp; type: InlineToken['type'] }[] = [
   { re: /~~([^~]+?)~~/y, type: 'del' },
   { re: /\*([^*]+?)\*/y, type: 'em' },
   { re: /_([^_]+?)_/y, type: 'em' },
-  // The destination may be `<…>` (paths.ts `formatLinkTarget`), which is how an
-  // address with a `)` in it is written; the target keeps its brackets so the
-  // cell serializes back to exactly what it was read from.
-  { re: /\[([^\]]*?)\]\((<[^>]*>|[^)]*)\)/y, type: 'link' },
+  // The destination may be `<…>` (paths.ts `formatLinkTarget`); the target keeps
+  // its brackets, and the title after it, so the cell serializes back to exactly
+  // what it was read from.
+  { re: new RegExp(String.raw`\[([^\]]*?)\]\((<[^>]*>|${addressPattern('')}(?:"[^"]*"|'[^']*')?)\)`, 'y'), type: 'link' },
   // `++text++` underline — what the toolbar writes (format.ts).
   { re: PLUS_UNDERLINE, type: 'ins' },
   // The old HTML underline: still on pages written before `++`, and in imported
@@ -1198,6 +1199,26 @@ export function parseInline(text: string): InlineToken[] {
   return parseInlineSpans(text).map(({ type, text: value, color }) => ({ type, text: value, ...(color ? { color } : {}) }));
 }
 
+/** Length in `raw` of the character a leaf shows at `at`: two for an escape (`\*`). */
+function sourceStep(leaf: InlineNode, raw: string, at: number): number {
+  const escaped = leaf.text.length < leaf.contentTo - leaf.contentFrom;
+  return escaped && raw[at] === '\\' && at + 1 < leaf.contentTo && ESCAPABLE.test(raw[at + 1]) ? 2 : 1;
+}
+
+/** The offset in `raw` right after the first `count` characters a leaf shows. */
+export function leafToRawOffset(leaf: InlineNode, raw: string, count: number): number {
+  let at = leaf.contentFrom;
+  for (let left = count; left > 0 && at < leaf.contentTo; left--) at += sourceStep(leaf, raw, at);
+  return at;
+}
+
+/** How many characters a leaf shows before `offset` in `raw`. */
+export function leafToDisplayOffset(leaf: InlineNode, raw: string, offset: number): number {
+  let count = 0;
+  for (let at = leaf.contentFrom; at < offset && at < leaf.contentTo; at += sourceStep(leaf, raw, at)) count++;
+  return count;
+}
+
 /**
  * Where a click in the *rendered* cell lands in the *raw* cell text. Markers
  * (`**`, backticks, link targets) are invisible in the grid but present in the
@@ -1211,11 +1232,7 @@ export function displayToRawOffset(raw: string, displayOffset: number): number {
       const length = visibleLength(node);
       if (displayOffset <= seen + length) {
         if (node.children) return find(node.children);
-        const inner = displayOffset - seen;
-        const chunk = raw.slice(node.from, node.to);
-        const start = chunk.indexOf(node.text);
-        const base = node.from + (start < 0 ? 0 : start);
-        return Math.min(base + inner, node.to);
+        return leafToRawOffset(node, raw, displayOffset - seen);
       }
       seen += length;
     }

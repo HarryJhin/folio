@@ -107,6 +107,14 @@ describe('selections over formatted text', () => {
     expect(pick(root, src, [link, 5], [code, 3])).toBe('page](https://x.test/docs) and run `npm');
   });
 
+  it('anchors a selection across an address with parentheses', () => {
+    const src = 'See the [page](https://x.test/a_(b)_c) c now.\n';
+    const root = page('<p>See the <a href="#">page</a> c now.</p>');
+    const link = root.querySelector('a')!.firstChild!;
+    const tail = root.querySelector('p')!.lastChild!;
+    expect(pick(root, src, [link, 3], [tail, 2])).toBe('e](https://x.test/a_(b)_c) c');
+  });
+
   it('anchors a selection spanning two blocks', () => {
     const src = '## Head\n\n- one **two**\n- three\n';
     const root = page('<h2>Head</h2><ul><li>one <strong>two</strong></li><li>three</li></ul>');

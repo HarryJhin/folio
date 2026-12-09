@@ -114,6 +114,8 @@ export function rehypeRelativeLinks(options: RelativeLinksOptions) {
           return;
         }
         if (isExternalUrl(href)) {
+          // The sanitizer knows the schemes in lower case only.
+          node.properties.href = href.replace(/^[^:/]+:/, scheme => scheme.toLowerCase());
           node.properties.target = '_blank';
           node.properties.rel = ['noopener', 'noreferrer'];
           return;

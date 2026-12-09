@@ -9,10 +9,12 @@
 import { MemoryRouter } from 'react-router';
 import { syntaxTree } from '@codemirror/language';
 import type { Extension } from '@codemirror/state';
+import type { Tree } from '@lezer/common';
 import { EditorView, hoverTooltip, type Tooltip } from '@codemirror/view';
 import type { PageDoc, PageMeta } from '@shared/contracts';
 import { Markdown } from '../markdown';
 import { t } from './i18n';
+import type { DocText } from './live-decorations';
 import { indirectLink } from './reference-links';
 import { pageContextFacet } from './live-preview';
 import { dirname, normalizeRelative } from './paths';
@@ -167,17 +169,16 @@ interface LinkAtPos {
  * The markdown Link node covering `pos`, with its URL. Both sides are tried
  * because a caret sitting exactly on a link boundary resolves outwards.
  */
-export function linkAt(view: EditorView, pos: number): LinkAtPos | null {
-  const tree = syntaxTree(view.state);
+export function linkAt(doc: DocText, tree: Tree, pos: number): LinkAtPos | null {
   for (const side of [1, -1] as const) {
     for (let node = tree.resolveInner(pos, side); node; node = node.parent!) {
       if (node.name === 'URL' && node.parent?.name !== 'Link' && node.parent?.name !== 'Image') {
-        return { url: view.state.sliceDoc(node.from, node.to), from: node.from, to: node.to };
+        return { url: doc.sliceString(node.from, node.to), from: node.from, to: node.to };
       }
       if (node.name === 'Link') {
         const url = node.getChild('URL');
-        if (url) return { url: view.state.sliceDoc(url.from, url.to), from: node.from, to: node.to };
-        return indirectLink(view.state.doc, tree, node) ?? null;
+        if (url) return { url: doc.sliceString(url.from, url.to), from: node.from, to: node.to };
+        return indirectLink(doc, tree, node) ?? null;
       }
       if (!node.parent) break;
     }
@@ -249,7 +250,7 @@ export function linkPreview(): Extension {
     (view, pos) => {
       try {
         if (!hoverPreviewsSupported()) return null;
-        const link = linkAt(view, pos);
+        const link = linkAt(view.state.doc, syntaxTree(view.state), pos);
         if (!link) return null;
         const { space, pagePath, shareToken } = view.state.facet(pageContextFacet);
         if (!space || shareToken) return null;

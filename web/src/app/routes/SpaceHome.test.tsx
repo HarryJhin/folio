@@ -41,6 +41,7 @@ vi.mock('./PageContent', () => ({
 // answer needs the whole auth bootstrap. No role = a non-member.
 vi.mock('../auth/AuthProvider', () => ({
   useSpaceRole: () => undefined,
+  useAuthOptional: () => ({ user: { isAdmin: false } }),
 }));
 
 function jsonResponse(body: unknown, status = 200): Response {

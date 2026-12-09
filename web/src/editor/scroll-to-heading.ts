@@ -39,13 +39,17 @@ export function headingPositions(markdown: string): HeadingPosition[] {
   return out;
 }
 
-export function scrollToDocumentFragment(view: EditorView, hash: string): boolean {
-  let id: string;
+/** What `#…` names, decoded; empty when it names nothing. */
+export function fragmentId(hash: string): string {
   try {
-    id = decodeURIComponent(hash.replace(/^#/, ''));
+    return decodeURIComponent(hash.replace(/^#/, ''));
   } catch {
-    return false;
+    return '';
   }
+}
+
+export function scrollToDocumentFragment(view: EditorView, hash: string): boolean {
+  let id = fragmentId(hash);
   if (!id) return false;
   const doc = view.state.doc;
   if (id.startsWith(HEADING_ID_PREFIX)) id = id.slice(HEADING_ID_PREFIX.length);

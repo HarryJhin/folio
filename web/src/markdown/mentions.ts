@@ -14,8 +14,8 @@
  * shared/contracts.ts: 2-32 chars, `[a-z0-9][a-z0-9._-]*`, matched
  * case-insensitively) rather than an import from it — this module has to run
  * standalone wherever `<Markdown>` is mounted, including EDITOR's own
- * detached-root hover-preview card and live html-widget (see mountReact in
- * editor/react-host.ts), which is exactly the kind of cross-zone coupling
+ * detached-root hover-preview card (see mountReact in editor/react-host.ts),
+ * which is exactly the kind of cross-zone coupling
  * DEV-PLAN keeps SHELL/MARKDOWN and EDITOR independent to avoid. Keep the
  * two files' boundary behaviour in sync by hand if either one changes.
  */

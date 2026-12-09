@@ -10,14 +10,13 @@
  * once the page is read.
  *
  * Read-only, like every other block preview: the chevron opens and closes the
- * block, everything else puts the caret into the markdown source.
+ * block, a link opens, everything else puts the caret into the markdown source.
  */
-import { MemoryRouter } from 'react-router';
 import { EditorView, WidgetType } from '@codemirror/view';
-import { Markdown } from '../markdown';
+import { followWidgetLinks } from './document-links';
 import { revealSource } from './editor-services';
 import { t } from './i18n';
-import { mountReact, unmountReact } from './react-host';
+import type { MountMarkdown } from './markdown-widget';
 
 const OPEN_CLASS = 'cm-md-details--open';
 
@@ -27,9 +26,8 @@ export class DetailsWidget extends WidgetType {
     readonly body: string,
     /** From `<details open>`; afterwards the open state lives in the DOM. */
     readonly startOpen: boolean,
-    readonly space: string,
-    readonly pagePath: string,
     readonly lang: string,
+    readonly mount?: MountMarkdown,
   ) {
     super();
   }
@@ -39,9 +37,8 @@ export class DetailsWidget extends WidgetType {
       other.summary === this.summary &&
       other.body === this.body &&
       other.startOpen === this.startOpen &&
-      other.space === this.space &&
-      other.pagePath === this.pagePath &&
-      other.lang === this.lang
+      other.lang === this.lang &&
+      other.mount === this.mount
     );
   }
 
@@ -75,8 +72,15 @@ export class DetailsWidget extends WidgetType {
 
     const host = document.createElement('div');
     host.className = 'cm-md-details__host';
+    const empty = document.createElement('p');
+    empty.className = 'cm-md-details__empty';
+    empty.textContent = t('details.empty');
+    const body = document.createElement('div');
+    body.className = 'cm-md-details__body';
+    host.append(empty, body);
     wrap.appendChild(host);
-    this.renderBody(host);
+    this.renderBody(wrap);
+    followWidgetLinks(wrap, view);
 
     // Open/close is the one interaction that must NOT drop into the source, so
     // it lives on a button of its own and stops the reveal handler below.
@@ -95,9 +99,9 @@ export class DetailsWidget extends WidgetType {
       if (event.button !== 0) return;
       // `preventDefault` either way: a caret landing inside the widget would
       // make the decoration give way to the source, which a chevron click
-      // must not do.
+      // or a link must not do.
       event.preventDefault();
-      if (event.target instanceof Element && event.target.closest('.cm-md-details__chevron')) return;
+      if (event.target instanceof Element && event.target.closest('.cm-md-details__chevron, a[href]')) return;
       revealSource(view, wrap);
     });
 
@@ -110,38 +114,20 @@ export class DetailsWidget extends WidgetType {
    */
   updateDOM(dom: HTMLElement): boolean {
     const label = dom.querySelector<HTMLElement>('.cm-md-details__label');
-    const host = dom.querySelector<HTMLElement>('.cm-md-details__host');
-    if (!label || !host) return false;
+    if (!label) return false;
     label.textContent = this.summary || t('details.untitled');
-    this.renderBody(host);
+    this.renderBody(dom);
     return true;
   }
 
   destroy(dom: HTMLElement): void {
-    const host = dom.querySelector<HTMLElement>('.cm-md-details__host');
-    if (host) unmountReact(host);
+    const body = dom.querySelector<HTMLElement>('.cm-md-details__body');
+    if (body) this.mount?.(body, null);
   }
 
-  /**
-   * One React root either way — an empty body renders a placeholder *through*
-   * it rather than unmounting, because `unmountReact` is deferred and would
-   * come back later to tear down nodes it no longer owns.
-   *
-   * `Markdown` uses react-router hooks and this subtree lives outside the app's
-   * router; clicks reveal the source anyway, so the throwaway router is never
-   * actually navigated. No `pageId`: like the HTML-block preview, it would drag
-   * the backlinks section into a disclosure body.
-   */
-  private renderBody(host: HTMLElement): void {
-    mountReact(
-      host,
-      this.body.trim() === '' ? (
-        <p className="cm-md-details__empty">{t('details.empty')}</p>
-      ) : (
-        <MemoryRouter>
-          <Markdown markdown={this.body} space={this.space} pagePath={this.pagePath} codeCopy={false} />
-        </MemoryRouter>
-      ),
-    );
+  private renderBody(dom: HTMLElement): void {
+    const blank = this.body.trim() === '';
+    dom.querySelector<HTMLElement>('.cm-md-details__empty')!.hidden = !blank;
+    this.mount?.(dom.querySelector<HTMLElement>('.cm-md-details__body')!, blank ? null : this.body, { codeCopy: false });
   }
 }

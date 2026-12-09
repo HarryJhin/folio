@@ -4,9 +4,23 @@
  * link inside its label (`[[a](b)](c)`).
  *
  * Pure and line-based, like the other edits in format.ts: the document and a
- * table cell's `<textarea>` both ask it. Reference-style links and a `)` inside
- * an unwrapped address are not recognised; they stay plain text here.
+ * table cell's `<textarea>` both ask it. Reference-style links are not
+ * recognised; they stay plain text here.
  */
+
+/** As deep as Reading reads them (micromark). */
+const PARENTHESIS_LEVELS = 32;
+
+/**
+ * The source of a pattern for an unwrapped address: its parentheses pair up or
+ * are escaped. `stops` are the characters that end it, as in a `[…]`.
+ */
+export function addressPattern(stops: string): string {
+  const plain = `\\\\.|[^()\\\\${stops}]`;
+  let pattern = `(?:${plain})*`;
+  for (let level = 0; level < PARENTHESIS_LEVELS; level++) pattern = `(?:${plain}|\\(${pattern}\\))*`;
+  return pattern;
+}
 
 export interface LinkSpan {
   /** Absolute offsets of the whole `[label](target)` in the text given. */
@@ -18,7 +32,7 @@ export interface LinkSpan {
   target: string;
 }
 
-const LINK = /\[((?:\\.|[^\]\\])*)\]\((<[^>\n]*>|[^)\s]*)(?:\s+(?:"[^"]*"|'[^']*'))?\)/g;
+const LINK = new RegExp(String.raw`\[((?:\\.|[^\]\\])*)\]\((<[^>\n]*>|${addressPattern(String.raw`\s`)})(?:\s+(?:"[^"]*"|'[^']*'))?\)`, 'g');
 
 /** Every inline link on `line`, images excluded, offsets relative to the line. */
 export function linksOnLine(line: string): LinkSpan[] {

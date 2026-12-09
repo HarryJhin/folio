@@ -4,9 +4,8 @@
  *
  * A plain fetch with a module-level cache, not react-query: `<Markdown>` has
  * to work wherever it is mounted, including EDITOR's own detached React root
- * for the internal-link hover-preview card and the live html-widget (see
- * `mountReact` in editor/react-host.ts) — neither carries an ambient
- * `QueryClientProvider`, so a `useQuery` call there would throw. This matches
+ * for the internal-link hover-preview card (see `mountReact` in
+ * editor/react-host.ts) — it carries no ambient `QueryClientProvider`, so a `useQuery` call there would throw. This matches
  * this module's own established precedent (see PageTree.tsx's docblock, and
  * index.tsx's relative-link click handler, both a raw fetch for the same
  * reason) rather than DEV-PLAN's literal "react-query" wording — the actual

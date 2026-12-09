@@ -17,6 +17,7 @@
  * DOM changes, so it cannot disturb the markdown renderer's own tree.
  */
 import { stripFrontmatter } from '../markdown/frontmatter';
+import { addressPattern } from './link-span';
 
 export interface Skeleton {
   /** Lower-cased letters and digits of the text. */
@@ -60,7 +61,7 @@ export function nthMatch(hay: string, needle: string, n: number): number {
 
 /** What markdown writes that the rendered page does not show: link destinations, reference definitions, fence info lines. */
 const UNRENDERED = [
-  /\]\([^)\n]*\)/g,
+  new RegExp(String.raw`\]\((?:<[^>\n]*>|${addressPattern(String.raw`\n`)})(?:"[^"\n]*"|'[^'\n]*')?\)`, 'g'),
   // Inline HTML tags and character references (`&nbsp;`): their letters are not on the page as such.
   /<\/?[A-Za-z][^>\n]*>/g,
   /&(?:[A-Za-z][A-Za-z0-9]*|#\d+|#[xX][0-9a-fA-F]+);/g,

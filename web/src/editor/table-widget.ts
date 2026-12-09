@@ -50,6 +50,8 @@ import {
   deleteColumn,
   deleteRow,
   displayToRawOffset,
+  leafToDisplayOffset,
+  leafToRawOffset,
   enterSafeRawPos,
   insertColumn,
   insertRow,
@@ -88,9 +90,10 @@ import { emojiFavouritesFacet } from './emoji-complete';
 import { linkOverSelectionEdit, pastedUrl } from './format';
 import { pageContextFacet, type PageContext } from './live-preview';
 import { renderMarkdownToHtml } from '../markdown/pipeline';
-import { followEditorDocumentLink } from './document-links';
+import { followWidgetLinks, lineLinks } from './document-links';
 import { openFieldLinkPopover } from './link-popover';
 import { knownPageLink, pageRefOf, resolvePageLink } from './paste-page-link';
+import { documentReferenceDefinitions } from './reference-links';
 import { attachFieldFormatting, formatForEvent } from './format-toolbar';
 import { t } from './i18n';
 import { attachEmojiInput, openEmojiPicker } from './emoji-popover';
@@ -223,7 +226,7 @@ export class TableWidget extends WidgetType {
   constructor(
     readonly source: string,
     readonly lang: string,
-    readonly shareContext?: PageContext,
+    readonly linkContext?: PageContext,
     readonly references = '',
   ) {
     super();
@@ -232,7 +235,7 @@ export class TableWidget extends WidgetType {
   eq(other: WidgetType): boolean {
     // The grid renders translated button labels, so language is part of identity.
     return other instanceof TableWidget && other.source === this.source && other.lang === this.lang
-      && other.shareContext === this.shareContext && other.references === this.references;
+      && other.linkContext === this.linkContext && other.references === this.references;
   }
 
   get estimatedHeight(): number {
@@ -244,16 +247,9 @@ export class TableWidget extends WidgetType {
     wrap.className = 'cm-md-block cm-md-table-widget';
     wrap.contentEditable = 'false';
     render(wrap, view, this.source);
-    if (this.shareContext) {
-      updateSharedCellLinks(wrap, this.shareContext, this.references);
-      const followLink = (event: MouseEvent | KeyboardEvent) => {
-        if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-        if ('key' in event ? event.key !== 'Enter' : event.button !== 0) return;
-        const anchor = (event.target as Element).closest<HTMLAnchorElement>('.cm-md-cell-text a[href]');
-        if (anchor && followEditorDocumentLink(anchor, view)) event.preventDefault();
-      };
-      wrap.addEventListener('click', followLink);
-      wrap.addEventListener('keydown', followLink);
+    if (this.linkContext) {
+      updateCellLinks(wrap, view, this.linkContext, this.references);
+      followWidgetLinks(wrap, view);
     }
     return wrap;
   }
@@ -265,7 +261,7 @@ export class TableWidget extends WidgetType {
    */
   updateDOM(dom: HTMLElement, view: EditorView, previous?: WidgetType): boolean {
     if (!(previous instanceof TableWidget) || previous.source !== this.source || previous.lang !== this.lang) render(dom, view, this.source);
-    if (this.shareContext) updateSharedCellLinks(dom, this.shareContext, this.references);
+    if (this.linkContext) updateCellLinks(dom, view, this.linkContext, this.references);
     return true;
   }
 
@@ -1675,18 +1671,127 @@ interface CellChrome {
 
 function updateSharedCellLinks(wrap: HTMLElement, context: PageContext, references: string): void {
   const labels = Array.from(wrap.querySelectorAll<HTMLElement>('.cm-md-cell-text[data-link-source]'));
-  if (!labels.length) return;
-  const rows = labels.map(label => [label.dataset.linkSource!]);
-  const source = serializeGfmTable({ header: [''], align: [null], rows });
-  const template = document.createElement('template');
-  template.innerHTML = renderMarkdownToHtml(source + '\n\n' + references, { ...context, origin: window.location.origin });
-  const rendered = template.content.querySelector('table')?.tBodies[0]?.rows;
-  if (rendered?.length !== labels.length) return;
-  for (const anchor of template.content.querySelectorAll<HTMLAnchorElement>('a')) {
+  const cells = renderSharedLines(context, labels.map(label => label.dataset.linkSource!), references);
+  for (const anchor of cells.flatMap(cell => Array.from(cell.querySelectorAll('a')))) {
     anchor.classList.add('cm-md-link');
     if (anchor.hasAttribute('data-folio-link') && !anchor.hasAttribute('data-folio-file')) anchor.removeAttribute('href');
   }
-  labels.forEach((label, i) => label.replaceChildren(...rendered[i].cells[0].childNodes));
+  cells.forEach((cell, i) => labels[i].replaceChildren(...cell.childNodes));
+}
+
+/** Lines of cells as Reading draws them, or nothing when it does not draw one cell for each. */
+function renderSharedLines(context: PageContext, lines: readonly string[], references: string): HTMLTableCellElement[] {
+  if (!lines.length) return [];
+  const source = serializeGfmTable({ header: [''], align: [null], rows: lines.map(line => [line]) });
+  const template = document.createElement('template');
+  template.innerHTML = renderMarkdownToHtml(source + '\n\n' + references, { ...context, origin: window.location.origin });
+  const rows = Array.from(template.content.querySelector('table')?.tBodies[0]?.rows ?? []);
+  return rows.length === lines.length ? rows.map(row => row.cells[0]) : [];
+}
+
+/** A character no text has, put where the caret could be. */
+const CARET = '\uE000';
+
+/**
+ * The place in `source` of a click after `shown` characters of `text`, which is
+ * how a share link draws it. A caret put there in the source has to be drawn
+ * there too. The places with the most text in common on both sides are tried
+ * first, and each caret that is drawn elsewhere tells on which side to go on.
+ */
+function sharedToRawOffset(view: EditorView, source: string, text: string, shown: number): number {
+  const common = (at: number) => {
+    let before = 0;
+    while (before < at && before < shown && source[at - before - 1] === text[shown - before - 1]) before++;
+    let after = 0;
+    while (at + after < source.length && shown + after < text.length && source[at + after] === text[shown + after]) after++;
+    return before + after;
+  };
+  const context = view.state.facet(pageContextFacet);
+  const references = documentReferenceDefinitions(view.state.doc, syntaxTree(view.state), [source]);
+  const wanted = text.slice(0, shown) + CARET + text.slice(shown);
+  const draw = (batch: readonly { at: number }[]) =>
+    renderSharedLines(context, batch.map(({ at }) => source.slice(0, at) + CARET + source.slice(at)), references);
+  const inLink = (cell: HTMLElement) => Array.from(cell.querySelectorAll('a, .folio-wikilink')).some(link => link.textContent?.includes(CARET));
+  // Fewer at a time in a long line, such as one with a picture as a data address.
+  const size = Math.max(1, Math.min(16, Math.floor(50_000 / (source.length + 1))));
+  let places = Array.from({ length: source.length + 1 }, (_, at) => ({ at, common: common(at), tried: false }))
+    .sort((a, b) => b.common - a.common);
+  let from = -1;
+  let to = source.length + 1;
+  for (let round = 0; round < 8; round++) {
+    const untried = places.filter(place => !place.tried);
+    if (!untried.length) break;
+    const alike = untried.filter(place => place.common === untried[0].common);
+    const batch = alike.length > size
+      ? Array.from({ length: size }, (_, i) => alike[Math.floor(((i + 0.5) * alike.length) / size)])
+      : untried.slice(0, size);
+    const cells = draw(batch);
+    const drawn = cells.map(cell => cell.textContent ?? '');
+    const fitting = batch.filter((_, i) => drawn[i] === wanted);
+    const outside = fitting.filter(place => !inLink(cells[batch.indexOf(place)]));
+    if (outside.length) return Math.min(...outside.map(({ at }) => at));
+    if (fitting.length) {
+      // At the edge of a link: text typed in it would change the link.
+      const [{ at }] = fitting;
+      const beside = places.map(place => ({ at: place.at, distance: Math.abs(place.at - at) }))
+        .filter(place => place.distance <= 2 || source[place.at - 1] === text[shown - 1] || source[place.at] === text[shown])
+        .sort((a, b) => a.distance - b.distance).slice(0, size);
+      const free = draw(beside).findIndex(cell => cell.textContent === wanted && !inLink(cell));
+      return (beside[free] ?? fitting[0]).at;
+    }
+    batch.forEach((place, i) => {
+      place.tried = true;
+      const caret = drawn[i]?.indexOf(CARET) ?? -1;
+      if (caret < 0 || drawn[i].replace(CARET, '') !== text) return;
+      if (caret < shown) from = Math.max(from, place.at);
+      else to = Math.min(to, place.at);
+    });
+    places = places.filter(place => place.at > from && place.at < to);
+  }
+  // A caret in some markup changes it (the name of a reference), so no place fits.
+  return places[0]?.at ?? Math.max(from, 0);
+}
+
+/** What a line of a cell has to hold for `updateCellLinks` to look at it. */
+const MAY_HOLD_LINK = /\[|<a\s|https?:\/\/|www\.|@/i;
+
+/**
+ * Put an anchor around each link of the closed cells. The text the grid drew
+ * stays as it is, so a click beside a link still maps to the source.
+ */
+function updateCellLinks(wrap: HTMLElement, view: EditorView, context: PageContext, references: string): void {
+  if (context.shareToken) return updateSharedCellLinks(wrap, context, references);
+  const labels = Array.from(wrap.querySelectorAll<HTMLElement>('.cm-md-cell-text[data-link-source]'));
+  const links = lineLinks(view, context, labels.map(label => label.dataset.linkSource!), references);
+  // One for all links: the browser updates every live range on every DOM change.
+  const range = wrap.ownerDocument.createRange();
+  labels.forEach((label, i) => {
+    const source = label.dataset.linkSource!;
+    if (label.querySelector('a')) {
+      label.replaceChildren();
+      renderInline(label, source);
+    }
+    const nodes = parseInlineTree(source);
+    for (const { from, to, attributes } of links[i]) {
+      const start = rawToDisplayOffset(source, from, nodes);
+      const end = rawToDisplayOffset(source, to, nodes);
+      if (end <= start) continue;
+      const first = domPointAt(label, start + 1);
+      const last = domPointAt(label, end);
+      range.setStart(first.node, first.offset - 1);
+      range.setEnd(last.node, last.offset);
+      const anchor = label.ownerDocument.createElement('a');
+      for (const [name, value] of Object.entries(attributes)) anchor.setAttribute(name, value);
+      anchor.append(range.extractContents());
+      range.insertNode(anchor);
+      // The grid's own link token would underline the same text again.
+      for (const token of [anchor.closest('span.cm-md-link'), ...anchor.querySelectorAll('span.cm-md-link')]) {
+        token?.replaceWith(...token.childNodes);
+      }
+    }
+    label.normalize();
+    for (const token of label.querySelectorAll('span.cm-md-link:empty')) token.remove();
+  });
 }
 
 function prepareCell(
@@ -1714,7 +1819,7 @@ function prepareCell(
   content.className = 'cm-md-cell';
   renderCell(content, raw, row, col, (line) =>
     applyEdit(view, wrap, (table) => setCell(table, row, col, toggleCellTask(raw, line))),
-    Boolean(view.state.facet(pageContextFacet).shareToken),
+    view.state.facet(pageContextFacet).navigate ? MAY_HOLD_LINK : undefined,
   );
   cell.appendChild(content);
 
@@ -1723,7 +1828,7 @@ function prepareCell(
     // The open rich editor owns its native caret and selection. Preventing a
     // nested press here would pin the caret to the point where the cell first
     // opened.
-    if (target.closest('.cm-md-cellinput, a[href]')) return;
+    if (target.closest('.cm-md-cellinput')) return;
     if (target.closest('button') || target.closest('input')) return;
     // Still prevented for the secondary button: without it the browser drops a
     // caret into the widget's position and CodeMirror unfolds the whole grid
@@ -1749,8 +1854,10 @@ function prepareCell(
       writeRange(wrap, null);
       paintSelection(wrap);
     }
+    // The click opens the link (`followWidgetLinks`).
+    if (target.closest('a[href]')) return;
     // Caret where the pointer landed, so clicking into a word behaves like text.
-    const focus = caretFromPoint(content, raw, event);
+    const focus = caretFromPoint(view, content, raw, event);
     // A click on another cell while one is open: `beginEdit` focuses the new
     // field, which blurs and commits the old one — and a real commit rebuilds
     // the grid, taking the new field with it, so the clicked cell never opened
@@ -1802,7 +1909,7 @@ function renderCell(
   row: number,
   col: number,
   onToggleTask: (line: number) => void,
-  shared = false,
+  links?: RegExp,
 ): void {
   if (!raw) {
     if (row === HEADER_ROW) {
@@ -1872,7 +1979,7 @@ function renderCell(
 
     const text = document.createElement('span');
     text.className = 'cm-md-cell-text';
-    if (shared && /\[|<a\s|https?:\/\//i.test(parsed.text)) text.dataset.linkSource = parsed.text;
+    if (links?.test(parsed.text)) text.dataset.linkSource = parsed.text;
     renderInline(text, parsed.text);
     line.appendChild(text);
 
@@ -1945,7 +2052,7 @@ function appendInlineNodes(host: HTMLElement, nodes: readonly InlineNode[]): voi
  * pointer landed, and where that is once markers (`**`, backticks, the list
  * prefix) are counted back in.
  */
-function caretFromPoint(content: HTMLElement, raw: string, event: MouseEvent): FocusMode {
+function caretFromPoint(view: EditorView, content: HTMLElement, raw: string, event: MouseEvent): FocusMode {
   const lines = splitCellLines(raw);
   const hit = (event.target as HTMLElement).closest<HTMLElement>('.cm-md-cell-line');
   const index = hit ? Number(hit.dataset.line) : lines.length - 1;
@@ -1958,7 +2065,10 @@ function caretFromPoint(content: HTMLElement, raw: string, event: MouseEvent): F
   const text = hit?.querySelector<HTMLElement>('.cm-md-cell-text');
   const display = text ? displayOffsetAt(text, event.clientX, event.clientY) : null;
   if (display === null) return base + lines[index].length;
-  return base + parsed.marker.length + displayToRawOffset(parsed.text, display);
+  base += parsed.marker.length;
+  if (!text?.dataset.linkSource || !view.state.facet(pageContextFacet).shareToken) return base + displayToRawOffset(parsed.text, display);
+  // `updateSharedCellLinks` drew only the labels of the links.
+  return base + sharedToRawOffset(view, parsed.text, text.textContent ?? '', display);
 }
 
 /** Character offset in the rendered text under the given viewport point. */
@@ -2033,7 +2143,7 @@ function lineAround(value: string, caret: number): { from: number; to: number; t
 }
 
 /** Visible-character offset inside an inline-markdown source string. */
-function rawToDisplayOffset(raw: string, rawOffset: number): number {
+function rawToDisplayOffset(raw: string, rawOffset: number, tree: readonly InlineNode[] = parseInlineTree(raw)): number {
   const wanted = Math.max(0, Math.min(rawOffset, raw.length));
   let visible = 0;
   const find = (nodes: readonly InlineNode[]): number | null => {
@@ -2049,14 +2159,11 @@ function rawToDisplayOffset(raw: string, rawOffset: number): number {
         if (wanted >= span.contentTo) return visible + visibleLength(span);
         return find(span.children);
       }
-      const source = raw.slice(span.from, span.to);
-      const contentAt = source.indexOf(span.text);
-      const inside = Math.max(0, wanted - span.from - Math.max(0, contentAt));
-      return visible + Math.min(inside, span.text.length);
+      return visible + leafToDisplayOffset(span, raw, wanted);
     }
     return null;
   };
-  return find(parseInlineTree(raw)) ?? visible;
+  return find(tree) ?? visible;
 }
 
 /** Text-node boundary at a visible offset, for restoring a rich-cell caret. */
@@ -2278,7 +2385,10 @@ function rawOffsetAtDom(field: HTMLElement, value: string, node: Node, offset: n
     range.selectNodeContents(sourceElement);
     try {
       range.setEnd(node, offset);
-      return base + parsed.marker.length + spanFrom + contentStart + range.toString().length;
+      const count = range.toString().length;
+      const leaf = parseInlineTree(chunk)[0];
+      if (leaf && !leaf.children && leaf.text === visible) return base + parsed.marker.length + spanFrom + leafToRawOffset(leaf, chunk, count);
+      return base + parsed.marker.length + spanFrom + contentStart + count;
     } catch {
       return base + parsed.marker.length + spanFrom + contentStart;
     }

@@ -225,6 +225,17 @@ describe('over an existing link', () => {
     expect(linkAround('a [b](c) e', 2, 2)).toBeNull(); // caret on the edge is outside
     expect(linkAround('a ![b](c) e', 4, 5)).toBeNull(); // an image is not a link
     expect(linkAround('a [b](c) e', 0, 5)).toEqual({ kind: 'partial' });
+    expect(linkAround('a [b](c_(d)_e) f', 3, 4)).toMatchObject({ kind: 'inside', span: { from: 2, to: 14, target: 'c_(d)_e' } });
+  });
+
+  it('replaces an address with parentheses whole', async () => {
+    const view = mount('See [Foo](https://example.com/a_(b)_c) now', 5);
+    linkCommand(view);
+    expect(input().value).toBe('https://example.com/a_(b)_c');
+    type('https://example.com');
+    key('Enter');
+    await flush();
+    expect(text(view)).toBe('See [Foo](https://example.com) now');
   });
 
   it('retargets a link in a cell too', async () => {

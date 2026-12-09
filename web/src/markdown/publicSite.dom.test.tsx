@@ -88,6 +88,12 @@ describe('<Markdown publicSite>', () => {
     await waitFor(() => expect(getByTestId('location').textContent).toBe('/public/eng/p/abc'));
   });
 
+  it('keeps the query and the fragment of a link it sends to the instance', () => {
+    vi.stubGlobal('fetch', vi.fn());
+    const { container } = renderMarkdown('[other](/s/ops/p/zzz?row=r1#part)', makeSite());
+    expect(container.querySelector('a')!.getAttribute('href')).toBe('https://folio.example.com/s/ops/p/zzz?row=r1#part');
+  });
+
   it('leaves a link to another space untouched when the site is on the instance\'s own origin', () => {
     vi.stubGlobal('fetch', vi.fn());
     const { container } = renderMarkdown('[other](/s/ops/p/zzz)', makeSite({ instanceUrl: window.location.origin }));

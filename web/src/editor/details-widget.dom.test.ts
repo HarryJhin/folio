@@ -10,6 +10,9 @@ import type { EditorView } from '@codemirror/view';
 import { act } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { DetailsWidget } from './details-widget';
+import { mountMarkdownAlone } from './mount-markdown-alone';
+
+const markdown = mountMarkdownAlone('eng', 'a.md');
 
 interface StubView {
   view: EditorView;
@@ -38,7 +41,7 @@ function stubView(): StubView {
 }
 
 async function mount(
-  widget = new DetailsWidget('More', 'Body **text**', false, 'eng', 'a.md', 'uk'),
+  widget = new DetailsWidget('More', 'Body **text**', false, 'uk', markdown),
 ): Promise<{ dom: HTMLElement; stub: StubView; widget: DetailsWidget }> {
   const stub = stubView();
   let dom!: HTMLElement;
@@ -72,13 +75,16 @@ describe('DetailsWidget', () => {
   });
 
   it('falls back to a generic label when the source has no <summary>', async () => {
-    const { dom } = await mount(new DetailsWidget('', 'Body', false, 'eng', 'a.md', 'uk'));
+    const { dom } = await mount(new DetailsWidget('', 'Body', false, 'uk', markdown));
     expect(dom.querySelector('.cm-md-details__label')?.textContent).toBeTruthy();
   });
 
   it('names an empty body instead of rendering a blank block', async () => {
-    const { dom } = await mount(new DetailsWidget('More', '', false, 'eng', 'a.md', 'uk'));
-    expect(dom.querySelector('.cm-md-details__empty')?.textContent).toBeTruthy();
+    const { dom } = await mount(new DetailsWidget('More', '', false, 'uk', markdown));
+    const note = dom.querySelector<HTMLElement>('.cm-md-details__empty')!;
+    expect(note.textContent).toBeTruthy();
+    expect(note.hidden).toBe(false);
+    expect((await mount()).dom.querySelector<HTMLElement>('.cm-md-details__empty')!.hidden).toBe(true);
   });
 
   it('opens and closes on the chevron, without revealing the source', async () => {
@@ -108,7 +114,7 @@ describe('DetailsWidget', () => {
   });
 
   it('starts expanded for <details open>', async () => {
-    const { dom } = await mount(new DetailsWidget('More', 'Body', true, 'eng', 'a.md', 'uk'));
+    const { dom } = await mount(new DetailsWidget('More', 'Body', true, 'uk', markdown));
     expect(isOpen(dom)).toBe(true);
     expect(dom.querySelector('.cm-md-details__chevron')?.getAttribute('aria-expanded')).toBe('true');
   });
@@ -118,7 +124,7 @@ describe('DetailsWidget', () => {
     click(dom.querySelector<HTMLElement>('.cm-md-details__chevron')!);
     expect(isOpen(dom)).toBe(true);
 
-    const next = new DetailsWidget('Other', 'Rewritten', false, 'eng', 'a.md', 'uk');
+    const next = new DetailsWidget('Other', 'Rewritten', false, 'uk', markdown);
     let updated = false;
     await act(async () => {
       updated = next.updateDOM(dom);
@@ -130,9 +136,9 @@ describe('DetailsWidget', () => {
   });
 
   it('compares by content, so an unchanged block is never rebuilt', () => {
-    const widget = new DetailsWidget('More', 'Body', false, 'eng', 'a.md', 'uk');
-    expect(widget.eq(new DetailsWidget('More', 'Body', false, 'eng', 'a.md', 'uk'))).toBe(true);
-    expect(widget.eq(new DetailsWidget('More', 'Other', false, 'eng', 'a.md', 'uk'))).toBe(false);
-    expect(widget.eq(new DetailsWidget('More', 'Body', true, 'eng', 'a.md', 'uk'))).toBe(false);
+    const widget = new DetailsWidget('More', 'Body', false, 'uk', markdown);
+    expect(widget.eq(new DetailsWidget('More', 'Body', false, 'uk', markdown))).toBe(true);
+    expect(widget.eq(new DetailsWidget('More', 'Other', false, 'uk', markdown))).toBe(false);
+    expect(widget.eq(new DetailsWidget('More', 'Body', true, 'uk', markdown))).toBe(false);
   });
 });
