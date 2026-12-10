@@ -14,7 +14,7 @@
  */
 import type { TreeNode } from '@shared/contracts';
 import type { TreeResponse } from '../api';
-import { childDirOf } from '../sidebar/treeUtils';
+import { childDirOf, spaceRootWrapper } from '../sidebar/treeUtils';
 import { localPageMeta, type LocalPage } from './localPages';
 
 function toNode(page: LocalPage): TreeNode {
@@ -42,11 +42,8 @@ function insertUnder(nodes: readonly TreeNode[], dir: string, child: TreeNode): 
 
 /** Where top-level pages live in this response's shape — mirrors `getTopLevelNodes` (treeUtils.ts). */
 function appendTopLevel(tree: readonly TreeNode[], child: TreeNode): TreeNode[] {
-  const single = tree.length === 1 ? tree[0] : undefined;
-  const wrapsRoot =
-    single !== undefined &&
-    ((single.kind === 'folder' && single.path === '') || ((single.path === 'index.md' || single.path === 'index.mdx') && single.children.length > 0));
-  if (wrapsRoot) return [{ ...single, children: [...single.children, child] }];
+  const wrapper = spaceRootWrapper(tree);
+  if (wrapper) return [{ ...wrapper, children: [...wrapper.children, child] }];
   return [...tree, child];
 }
 

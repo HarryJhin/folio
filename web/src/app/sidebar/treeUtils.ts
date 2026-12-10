@@ -1,11 +1,6 @@
 import { AGENT_FOLDER, officeFormat, type TreeNode } from '@shared/contracts';
-import { isDirIndexName, stripDocExt } from '@shared/mdx';
+import { isDirIndexName, isStrongIndexName, stripDocExt } from '@shared/mdx';
 import type { TreeResponse } from '../api';
-
-/** The space's front-door file: `index.md` / `index.mdx` at the root. */
-function isRootIndexPath(path: string): boolean {
-  return path === 'index.md' || path === 'index.mdx';
-}
 
 /** Directory containing a node's file (space-root files -> ""). Duplicated from markdown/resolvePath's dirOf to keep app/ and markdown/ independent modules. */
 export function dirname(path: string): string {
@@ -68,22 +63,36 @@ export function visibleTreeRows(nodes: TreeNode[], expanded: ReadonlySet<string>
 }
 
 /**
+ * The single node that holds the whole space when the tree endpoint nests it:
+ * the synthetic empty-path folder of an imported repository root, or the root's
+ * directory index — `index.md`, or `README.md` where the root has no index.md,
+ * the same rule server/storage.ts applies — with the root's other entries as
+ * its children.
+ */
+export function spaceRootWrapper(tree: readonly TreeNode[]): TreeNode | undefined {
+  if (tree.length !== 1) return undefined;
+  const [single] = tree;
+  if (single.kind === 'folder' && single.path === '') return single;
+  if (isDirIndexName(single.path) && single.children.length > 0) return single;
+  return undefined;
+}
+
+/**
  * Normalizes the tree endpoint's two documented shapes (see DEV-PLAN: "index.md
  * of root maps to the space itself, expose as first node or as home") into one
  * flat list of top-level nodes:
- * - the whole space nested under a single `tree[0]` root-index node -> unwrap to its children;
+ * - the whole space nested under a single `tree[0]` node (spaceRootWrapper) -> unwrap to its children;
  * - the root index as a separate `home` field, or omitted -> `tree` as-is, minus
- *   a stray literal "index.md" entry (the sidebar always shows its own
- *   explicit "space home" row above the tree, so it never needs to appear twice).
+ *   a stray root index entry (the sidebar always shows its own explicit
+ *   "space home" row above the tree, so it never needs to appear twice). A root
+ *   README.md is that index only where the root has no index.md.
  */
-export function getTopLevelNodes({ tree }: TreeResponse): TreeNode[] {
-  if (tree.length === 1 && tree[0].kind === 'folder' && tree[0].path === '') {
-    return tree[0].children;
-  }
-  if (tree.length === 1 && isRootIndexPath(tree[0].path) && tree[0].children.length > 0) {
-    return tree[0].children;
-  }
-  return tree.filter((n) => !isRootIndexPath(n.path));
+export function getTopLevelNodes({ tree, home }: TreeResponse): TreeNode[] {
+  const wrapper = spaceRootWrapper(tree);
+  if (wrapper) return wrapper.children;
+  const rootHasIndexMd = [home, ...tree].some((n) => n !== undefined && isStrongIndexName(n.path));
+  const isRootIndex = rootHasIndexMd ? isStrongIndexName : isDirIndexName;
+  return tree.filter((n) => !isRootIndex(n.path));
 }
 
 /**
