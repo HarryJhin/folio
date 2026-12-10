@@ -68,4 +68,9 @@ describe('mergeLocalPages', () => {
     const wrapped = { tree: [node('root', '', [node('a', 'a.md')], 'folder')] };
     expect(ids(mergeLocalPages(wrapped, [local('x', '', 'x.md')], 's').tree)).toEqual([['root', ['a', 'x']]]);
   });
+
+  it('appends inside a root README.md that wraps the space', () => {
+    const wrapped = { tree: [node('root', 'README.md', [node('a', 'a.md')])] };
+    expect(ids(mergeLocalPages(wrapped, [local('x', '', 'x.md')], 's').tree)).toEqual([['root', ['a', 'x']]]);
+  });
 });

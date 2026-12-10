@@ -110,6 +110,20 @@ describe('getTopLevelNodes', () => {
   it('returns an empty list for a space with only an index page', () => {
     expect(getTopLevelNodes({ tree: [node('root', 'index.md')] })).toEqual([]);
   });
+
+  it('unwraps a root README.md that stands in for a missing index.md', () => {
+    const root = node('root', 'README.md', [node('a', 'onboarding.md'), node('b', 'architecture/README.md')]);
+    expect(getTopLevelNodes({ tree: [root] })).toEqual(root.children);
+  });
+
+  it('drops a root README.md from a flat tree only when the root has no index.md', () => {
+    const readme = node('readme', 'README.md');
+    const a = node('a', 'onboarding.md');
+    expect(getTopLevelNodes({ tree: [readme, a] })).toEqual([a]);
+    expect(getTopLevelNodes({ tree: [readme] })).toEqual([]);
+    expect(getTopLevelNodes({ tree: [node('root', 'index.md'), readme, a] })).toEqual([readme, a]);
+    expect(getTopLevelNodes({ home: node('root', 'index.md'), tree: [readme, a] })).toEqual([readme, a]);
+  });
 });
 
 describe('findNode', () => {
